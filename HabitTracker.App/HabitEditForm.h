@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../HabitTracker.Data/HabitRepository.h"
+
 using namespace System;
 using namespace System::Drawing;
 using namespace System::Windows::Forms;
@@ -63,7 +65,7 @@ public:
 
         intervalBox = gcnew NumericUpDown();
         intervalBox->Minimum = 1;
-        intervalBox->Maximum = 365;
+        intervalBox->Maximum = Decimal(Int32::MaxValue);
         intervalBox->Value = 2;
         intervalBox->Dock = DockStyle::Fill;
         AddRow(layout, 4, L"Интервал, дней", intervalBox);
@@ -124,6 +126,24 @@ public:
             default: return L"#4F46E5";
             }
         }
+    }
+
+    void LoadHabit(const habit::HabitRecord& habit) {
+        Text = L"Изменить привычку";
+        nameBox->Text = gcnew String(habit.name.c_str());
+        descriptionBox->Text = gcnew String(habit.description.c_str());
+        frequencyBox->SelectedIndex = static_cast<int>(habit.schedule.frequency);
+        for (int i = 0; i < 7; ++i) {
+            weekdayBox->SetItemChecked(i, (habit.schedule.weekdaysMask & (1 << i)) != 0);
+        }
+        intervalBox->Value = Math::Min(intervalBox->Maximum,
+            Math::Max(intervalBox->Minimum, Decimal(habit.schedule.intervalDays)));
+        const auto start = habit::fromDayNumber(habit.schedule.start);
+        startPicker->Value = DateTime(start.year, start.month, start.day);
+        if (habit.color == L"#2563EB") colorBox->SelectedIndex = 1;
+        else if (habit.color == L"#16A34A") colorBox->SelectedIndex = 2;
+        else if (habit.color == L"#EA580C") colorBox->SelectedIndex = 3;
+        else colorBox->SelectedIndex = 0;
     }
 
 private:

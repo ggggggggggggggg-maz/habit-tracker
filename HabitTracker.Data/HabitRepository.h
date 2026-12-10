@@ -3,6 +3,7 @@
 #include "../HabitTracker.Domain/Schedule.h"
 
 #include <string>
+#include <set>
 #include <vector>
 
 struct sqlite3;
@@ -19,6 +20,12 @@ struct HabitRecord {
     int sortOrder = 0;
 };
 
+struct PendingDelete {
+    std::wstring id;
+    std::wstring name;
+    std::wstring untilUtc;
+};
+
 class HabitRepository final {
 public:
     explicit HabitRepository(const std::wstring& databasePath);
@@ -27,8 +34,17 @@ public:
     HabitRepository& operator=(const HabitRepository&) = delete;
 
     void add(const HabitRecord& habit);
+    void update(const HabitRecord& habit);
     std::vector<HabitRecord> listAll() const;
     void setActive(const std::wstring& id, bool active);
+    bool move(const std::wstring& id, int direction);
+    std::set<DayNumber> listCompletions(const std::wstring& habitId) const;
+    void setCompleted(const std::wstring& habitId, DayNumber date, DayNumber today,
+                      int pastEditDays, bool completed);
+    void markPendingDelete(const std::wstring& habitId, const std::wstring& untilUtc);
+    bool undoPendingDelete(const std::wstring& habitId, const std::wstring& nowUtc);
+    void purgeExpiredDeletes(const std::wstring& nowUtc);
+    std::vector<PendingDelete> listPendingDeletes() const;
 
 private:
     sqlite3* db_ = nullptr;
