@@ -1,0 +1,57 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.0.0.0
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{BC8A1FFA-BEE3-4634-8014-F334798102B3}") = "HabitTracker.Domain", "HabitTracker.Domain\HabitTracker.Domain.vcxproj", "{9D4A8B1F-2B46-48A6-8C45-11D9B650A3D1}"
+EndProject
+Project("{BC8A1FFA-BEE3-4634-8014-F334798102B3}") = "HabitTracker.DomainTests", "HabitTracker.DomainTests\HabitTracker.DomainTests.vcxproj", "{DDBD2C6B-BCC2-48D0-A603-EB2D1440E7D2}"
+    ProjectSection(ProjectDependencies) = postProject
+        {9D4A8B1F-2B46-48A6-8C45-11D9B650A3D1} = {9D4A8B1F-2B46-48A6-8C45-11D9B650A3D1}
+    EndProjectSection
+EndProject
+Project("{BC8A1FFA-BEE3-4634-8014-F334798102B3}") = "HabitTracker.App", "HabitTracker.App\HabitTracker.App.vcxproj", "{B8A0B1DF-B019-4B5C-B36D-F27E7AE5413B}"
+    ProjectSection(ProjectDependencies) = postProject
+        {DF9252FC-657D-40E2-8A94-282653C74EE3} = {DF9252FC-657D-40E2-8A94-282653C74EE3}
+        {9D4A8B1F-2B46-48A6-8C45-11D9B650A3D1} = {9D4A8B1F-2B46-48A6-8C45-11D9B650A3D1}
+    EndProjectSection
+EndProject
+Project("{BC8A1FFA-BEE3-4634-8014-F334798102B3}") = "HabitTracker.Data", "HabitTracker.Data\HabitTracker.Data.vcxproj", "{DF9252FC-657D-40E2-8A94-282653C74EE3}"
+EndProject
+Project("{BC8A1FFA-BEE3-4634-8014-F334798102B3}") = "HabitTracker.DataTests", "HabitTracker.DataTests\HabitTracker.DataTests.vcxproj", "{C29FD1D9-02CE-4934-80E3-5EECA728BA0F}"
+    ProjectSection(ProjectDependencies) = postProject
+        {DF9252FC-657D-40E2-8A94-282653C74EE3} = {DF9252FC-657D-40E2-8A94-282653C74EE3}
+        {9D4A8B1F-2B46-48A6-8C45-11D9B650A3D1} = {9D4A8B1F-2B46-48A6-8C45-11D9B650A3D1}
+    EndProjectSection
+EndProject
+Global
+    GlobalSection(SolutionConfigurationPlatforms) = preSolution
+        Debug|x64 = Debug|x64
+        Release|x64 = Release|x64
+    EndGlobalSection
+    GlobalSection(ProjectConfigurationPlatforms) = postSolution
+        {9D4A8B1F-2B46-48A6-8C45-11D9B650A3D1}.Debug|x64.ActiveCfg = Debug|x64
+        {9D4A8B1F-2B46-48A6-8C45-11D9B650A3D1}.Debug|x64.Build.0 = Debug|x64
+        {9D4A8B1F-2B46-48A6-8C45-11D9B650A3D1}.Release|x64.ActiveCfg = Release|x64
+        {9D4A8B1F-2B46-48A6-8C45-11D9B650A3D1}.Release|x64.Build.0 = Release|x64
+        {DDBD2C6B-BCC2-48D0-A603-EB2D1440E7D2}.Debug|x64.ActiveCfg = Debug|x64
+        {DDBD2C6B-BCC2-48D0-A603-EB2D1440E7D2}.Debug|x64.Build.0 = Debug|x64
+        {DDBD2C6B-BCC2-48D0-A603-EB2D1440E7D2}.Release|x64.ActiveCfg = Release|x64
+        {DDBD2C6B-BCC2-48D0-A603-EB2D1440E7D2}.Release|x64.Build.0 = Release|x64
+        {B8A0B1DF-B019-4B5C-B36D-F27E7AE5413B}.Debug|x64.ActiveCfg = Debug|x64
+        {B8A0B1DF-B019-4B5C-B36D-F27E7AE5413B}.Debug|x64.Build.0 = Debug|x64
+        {B8A0B1DF-B019-4B5C-B36D-F27E7AE5413B}.Release|x64.ActiveCfg = Release|x64
+        {B8A0B1DF-B019-4B5C-B36D-F27E7AE5413B}.Release|x64.Build.0 = Release|x64
+        {DF9252FC-657D-40E2-8A94-282653C74EE3}.Debug|x64.ActiveCfg = Debug|x64
+        {DF9252FC-657D-40E2-8A94-282653C74EE3}.Debug|x64.Build.0 = Debug|x64
+        {DF9252FC-657D-40E2-8A94-282653C74EE3}.Release|x64.ActiveCfg = Release|x64
+        {DF9252FC-657D-40E2-8A94-282653C74EE3}.Release|x64.Build.0 = Release|x64
+        {C29FD1D9-02CE-4934-80E3-5EECA728BA0F}.Debug|x64.ActiveCfg = Debug|x64
+        {C29FD1D9-02CE-4934-80E3-5EECA728BA0F}.Debug|x64.Build.0 = Debug|x64
+        {C29FD1D9-02CE-4934-80E3-5EECA728BA0F}.Release|x64.ActiveCfg = Release|x64
+        {C29FD1D9-02CE-4934-80E3-5EECA728BA0F}.Release|x64.Build.0 = Release|x64
+    EndGlobalSection
+    GlobalSection(SolutionProperties) = preSolution
+        HideSolutionNode = FALSE
+    EndGlobalSection
+EndGlobal
+
