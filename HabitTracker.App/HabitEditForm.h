@@ -128,6 +128,8 @@ public:
         }
     }
 
+    void SetDefaultStartDate(DateTime date) { startPicker->Value = date.Date; }
+
     void LoadHabit(const habit::HabitRecord& habit) {
         Text = L"Изменить привычку";
         nameBox->Text = gcnew String(habit.name.c_str());

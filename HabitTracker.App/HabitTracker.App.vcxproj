@@ -21,7 +21,7 @@
     <Link><SubSystem>Windows</SubSystem><AdditionalLibraryDirectories>$(SolutionDir)build\$(Configuration)\;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories><AdditionalDependencies>HabitTracker.Data.lib;HabitTracker.Domain.lib;winsqlite3.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemGroup><Reference Include="System" /><Reference Include="System.Core" /><Reference Include="System.Drawing" /><Reference Include="System.Windows.Forms" /></ItemGroup>
-  <ItemGroup><ClInclude Include="MainForm.h" /><ClInclude Include="HabitEditForm.h" /><ClInclude Include="HabitApplicationContext.h" /></ItemGroup>
+  <ItemGroup><ClInclude Include="MainForm.h" /><ClInclude Include="HabitEditForm.h" /><ClInclude Include="HistoryChart.h" /><ClInclude Include="HabitApplicationContext.h" /></ItemGroup>
   <ItemGroup><ClCompile Include="Program.cpp" /></ItemGroup>
   <ItemGroup><ProjectReference Include="..\HabitTracker.Data\HabitTracker.Data.vcxproj"><Project>{DF9252FC-657D-40E2-8A94-282653C74EE3}</Project></ProjectReference><ProjectReference Include="..\HabitTracker.Domain\HabitTracker.Domain.vcxproj"><Project>{9D4A8B1F-2B46-48A6-8C45-11D9B650A3D1}</Project></ProjectReference></ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

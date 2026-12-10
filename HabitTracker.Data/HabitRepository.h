@@ -26,6 +26,12 @@ struct PendingDelete {
     std::wstring untilUtc;
 };
 
+struct SettingsRecord {
+    std::wstring timeZoneId;
+    int pastEditDays = 0;
+    bool startAtLogin = false;
+};
+
 class HabitRepository final {
 public:
     explicit HabitRepository(const std::wstring& databasePath);
@@ -45,6 +51,8 @@ public:
     bool undoPendingDelete(const std::wstring& habitId, const std::wstring& nowUtc);
     void purgeExpiredDeletes(const std::wstring& nowUtc);
     std::vector<PendingDelete> listPendingDeletes() const;
+    SettingsRecord getSettings() const;
+    void saveSettings(const SettingsRecord& settings);
 
 private:
     sqlite3* db_ = nullptr;

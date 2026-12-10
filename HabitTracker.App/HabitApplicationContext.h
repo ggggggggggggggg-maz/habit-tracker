@@ -59,6 +59,7 @@ private:
     }
 
     void OnOpen(Object^, EventArgs^) {
+        window->RefreshVisibleData();
         window->Show();
         if (window->WindowState == FormWindowState::Minimized) window->WindowState = FormWindowState::Normal;
         window->Activate();

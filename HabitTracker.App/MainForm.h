@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HabitEditForm.h"
+#include "HistoryChart.h"
 #include "../HabitTracker.Data/HabitRepository.h"
 #include "../HabitTracker.Domain/Date.h"
 #include "../HabitTracker.Domain/Schedule.h"
@@ -22,13 +23,29 @@ private:
     ListView^ todayList;
     ListView^ allList;
     ListView^ statsList;
+    ListView^ historyList;
+    HistoryChart^ historyChart;
+    Panel^ historyHost;
+    ComboBox^ statsPeriodBox;
+    bool refreshingStats = false;
     Label^ todayCount;
+    Label^ dayTitle;
+    DateTimePicker^ dayPicker;
+    ComboBox^ timezoneBox;
+    ComboBox^ pastDaysBox;
+    System::Collections::Generic::List<TimeZoneInfo^>^ zoneChoices;
+    bool updatingDayPicker = false;
     Button^ deleteButton;
     Button^ undoButton;
     System::Windows::Forms::Timer^ deleteTimer;
 
 public:
     explicit MainForm(habit::HabitRepository* repository) : repository_(repository) {
+        auto settings = repository_->getSettings();
+        if (settings.timeZoneId.empty()) {
+            settings.timeZoneId = Native(TimeZoneInfo::Local->Id);
+            repository_->saveSettings(settings);
+        }
         Text = L"Трекер привычек";
         StartPosition = FormStartPosition::CenterScreen;
         MinimumSize = Drawing::Size(800, 600);
@@ -70,12 +87,17 @@ public:
         BuildTodayPage(tabs);
         BuildAllPage(tabs);
         BuildStatsPage(tabs);
-        AddPlaceholderPage(tabs, L"Настройки", L"Здесь можно будет изменить часовой пояс и правила исправления отметок.");
+        BuildSettingsPage(tabs);
         outer->Controls->Add(tabs, 0, 1);
 
         deleteTimer = gcnew System::Windows::Forms::Timer();
         deleteTimer->Interval = 500;
         deleteTimer->Tick += gcnew EventHandler(this, &MainForm::OnDeleteTimer);
+        RefreshData();
+    }
+
+    void RefreshVisibleData() {
+        SyncDayPicker();
         RefreshData();
     }
 
@@ -132,7 +154,8 @@ private:
         auto page = gcnew TabPage(L"Сегодня");
         page->BackColor = Color::FromArgb(247, 248, 250);
         auto layout = PageLayout(page);
-        layout->Controls->Add(PageTitle(L"Запланировано сегодня"), 0, 0);
+        dayTitle = PageTitle(L"Запланировано сегодня");
+        layout->Controls->Add(dayTitle, 0, 0);
         todayCount = gcnew Label();
         todayCount->AutoSize = true;
         todayCount->Text = L"Загрузка...";
@@ -141,6 +164,21 @@ private:
         auto actions = gcnew FlowLayoutPanel();
         actions->Dock = DockStyle::Fill;
         actions->Controls->Add(todayCount);
+        auto dateLabel = gcnew Label();
+        dateLabel->Text = L"Дата:";
+        dateLabel->AutoSize = true;
+        dateLabel->Margin = System::Windows::Forms::Padding(0, 9, 3, 0);
+        actions->Controls->Add(dateLabel);
+        dayPicker = gcnew DateTimePicker();
+        dayPicker->Format = DateTimePickerFormat::Short;
+        dayPicker->Width = 125;
+        auto localToday = CurrentLocalDate();
+        dayPicker->Value = localToday;
+        dayPicker->MinDate = localToday.AddDays(-repository_->getSettings().pastEditDays);
+        dayPicker->MaxDate = localToday;
+        dayPicker->Enabled = repository_->getSettings().pastEditDays > 0;
+        dayPicker->ValueChanged += gcnew EventHandler(this, &MainForm::OnDateChanged);
+        actions->Controls->Add(dayPicker);
         auto mark = gcnew Button();
         mark->Text = L"Отметить";
         mark->Width = 115;
@@ -229,18 +267,123 @@ private:
         page->BackColor = Color::FromArgb(247, 248, 250);
         auto layout = PageLayout(page);
         layout->Controls->Add(PageTitle(L"Серии и результаты"), 0, 0);
+        auto controls = gcnew FlowLayoutPanel();
+        controls->Dock = DockStyle::Fill;
         auto note = gcnew Label();
         note->Text = L"Неделя: последние 7 дней. Месяц: с первого числа по сегодня.";
-        note->Dock = DockStyle::Fill;
+        note->AutoSize = true;
+        note->Margin = System::Windows::Forms::Padding(0, 9, 18, 0);
         note->ForeColor = Color::FromArgb(90, 100, 115);
-        layout->Controls->Add(note, 0, 1);
+        controls->Controls->Add(note);
+        statsPeriodBox = gcnew ComboBox();
+        statsPeriodBox->DropDownStyle = ComboBoxStyle::DropDownList;
+        statsPeriodBox->Items->AddRange(gcnew array<Object^>{L"График: неделя", L"График: месяц"});
+        statsPeriodBox->SelectedIndex = 0;
+        statsPeriodBox->Width = 160;
+        statsPeriodBox->SelectedIndexChanged += gcnew EventHandler(this, &MainForm::OnStatsPeriodChanged);
+        controls->Controls->Add(statsPeriodBox);
+        layout->Controls->Add(controls, 0, 1);
+        auto body = gcnew TableLayoutPanel();
+        body->Dock = DockStyle::Fill;
+        body->ColumnCount = 1;
+        body->RowCount = 4;
+        body->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 128));
+        body->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 32));
+        body->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 102));
+        body->RowStyles->Add(gcnew RowStyle(SizeType::Percent, 100));
         statsList = MakeList();
         statsList->Columns->Add(L"Привычка", 180);
         statsList->Columns->Add(L"Текущая серия", 120);
         statsList->Columns->Add(L"Лучшая серия", 120);
         statsList->Columns->Add(L"Неделя", 250);
         statsList->Columns->Add(L"Месяц", 250);
-        layout->Controls->Add(statsList, 0, 2);
+        statsList->SelectedIndexChanged += gcnew EventHandler(this, &MainForm::OnStatsSelectionChanged);
+        body->Controls->Add(statsList, 0, 0);
+        auto legend = gcnew Label();
+        legend->Text = L"✓ выполнено   × пропущено   ? ожидается сегодня   – не планировалось   ! вне расписания";
+        legend->Dock = DockStyle::Fill;
+        legend->ForeColor = Color::FromArgb(65, 75, 90);
+        body->Controls->Add(legend, 0, 1);
+        historyHost = gcnew Panel();
+        historyHost->Dock = DockStyle::Fill;
+        historyHost->AutoScroll = true;
+        historyHost->BackColor = Color::White;
+        historyChart = gcnew HistoryChart();
+        historyHost->Controls->Add(historyChart);
+        body->Controls->Add(historyHost, 0, 2);
+        historyList = MakeList();
+        historyList->Columns->Add(L"Дата", 120);
+        historyList->Columns->Add(L"День", 100);
+        historyList->Columns->Add(L"Состояние", 300);
+        body->Controls->Add(historyList, 0, 3);
+        layout->Controls->Add(body, 0, 2);
+        tabs->TabPages->Add(page);
+    }
+
+    void BuildSettingsPage(TabControl^ tabs) {
+        auto page = gcnew TabPage(L"Настройки");
+        page->BackColor = Color::FromArgb(247, 248, 250);
+        auto layout = PageLayout(page);
+        layout->Controls->Add(PageTitle(L"Настройки"), 0, 0);
+        auto note = gcnew Label();
+        note->Text = L"Часовой пояс определяет текущую дату; сохранённые отметки остаются на своих датах.";
+        note->Dock = DockStyle::Fill;
+        note->ForeColor = Color::FromArgb(90, 100, 115);
+        layout->Controls->Add(note, 0, 1);
+        auto fields = gcnew TableLayoutPanel();
+        fields->Dock = DockStyle::Fill;
+        fields->ColumnCount = 2;
+        fields->ColumnStyles->Add(gcnew ColumnStyle(SizeType::Absolute, 190));
+        fields->ColumnStyles->Add(gcnew ColumnStyle(SizeType::Percent, 100));
+        fields->RowCount = 4;
+        fields->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 54));
+        fields->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 54));
+        fields->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 64));
+        fields->RowStyles->Add(gcnew RowStyle(SizeType::Percent, 100));
+        auto zoneLabel = gcnew Label();
+        zoneLabel->Text = L"Часовой пояс Windows";
+        zoneLabel->Dock = DockStyle::Fill;
+        zoneLabel->TextAlign = ContentAlignment::MiddleLeft;
+        fields->Controls->Add(zoneLabel, 0, 0);
+        timezoneBox = gcnew ComboBox();
+        timezoneBox->DropDownStyle = ComboBoxStyle::DropDownList;
+        timezoneBox->Dock = DockStyle::Fill;
+        timezoneBox->DropDownWidth = 640;
+        zoneChoices = gcnew System::Collections::Generic::List<TimeZoneInfo^>();
+        const auto settings = repository_->getSettings();
+        for each (TimeZoneInfo ^ zone in TimeZoneInfo::GetSystemTimeZones()) {
+            const int index = timezoneBox->Items->Add(zone->DisplayName + L" (" + zone->Id + L")");
+            zoneChoices->Add(zone);
+            if (Native(zone->Id) == settings.timeZoneId) timezoneBox->SelectedIndex = index;
+        }
+        fields->Controls->Add(timezoneBox, 1, 0);
+        auto pastLabel = gcnew Label();
+        pastLabel->Text = L"Исправление прошлых дней";
+        pastLabel->Dock = DockStyle::Fill;
+        pastLabel->TextAlign = ContentAlignment::MiddleLeft;
+        fields->Controls->Add(pastLabel, 0, 1);
+        pastDaysBox = gcnew ComboBox();
+        pastDaysBox->DropDownStyle = ComboBoxStyle::DropDownList;
+        pastDaysBox->Items->AddRange(gcnew array<Object^>{L"Только сегодня", L"7 дней", L"30 дней"});
+        pastDaysBox->SelectedIndex = settings.pastEditDays == 7 ? 1 :
+            (settings.pastEditDays == 30 ? 2 : 0);
+        pastDaysBox->Width = 180;
+        fields->Controls->Add(pastDaysBox, 1, 1);
+        auto save = gcnew Button();
+        save->Text = L"Сохранить настройки";
+        save->Width = 190;
+        save->Height = 34;
+        save->Click += gcnew EventHandler(this, &MainForm::OnSaveSettings);
+        fields->Controls->Add(save, 1, 2);
+        auto privacy = gcnew Label();
+        privacy->Text = L"Данные хранятся на этом компьютере в %LOCALAPPDATA%\\HabitTracker\\habits.db. "
+                        L"База не зашифрована; доступ к ней ограничивается правами пользователя Windows. "
+                        L"После закрытия окна приложение остаётся в трее.";
+        privacy->Dock = DockStyle::Fill;
+        privacy->AutoSize = false;
+        fields->Controls->Add(privacy, 0, 3);
+        fields->SetColumnSpan(privacy, 2);
+        layout->Controls->Add(fields, 0, 2);
         tabs->TabPages->Add(page);
     }
 
@@ -278,6 +421,107 @@ private:
             System::Globalization::CultureInfo::InvariantCulture));
     }
 
+    DateTime CurrentLocalDate() {
+        const auto settings = repository_->getSettings();
+        TimeZoneInfo^ zone = TimeZoneInfo::Local;
+        try {
+            if (!settings.timeZoneId.empty()) {
+                zone = TimeZoneInfo::FindSystemTimeZoneById(Managed(settings.timeZoneId));
+            }
+        } catch (TimeZoneNotFoundException^) {
+            zone = TimeZoneInfo::Local;
+        } catch (InvalidTimeZoneException^) {
+            zone = TimeZoneInfo::Local;
+        }
+        return TimeZoneInfo::ConvertTimeFromUtc(DateTime::UtcNow, zone).Date;
+    }
+
+    void OnStatsPeriodChanged(Object^, EventArgs^) { UpdateHistory(); }
+    void OnStatsSelectionChanged(Object^, EventArgs^) {
+        if (!refreshingStats) UpdateHistory();
+    }
+
+    void UpdateHistory() {
+        if (historyList == nullptr || historyChart == nullptr) return;
+        historyList->Items->Clear();
+        if (statsList->SelectedItems->Count == 0) {
+            historyChart->SetData(gcnew array<int>(0), gcnew array<int>(0));
+            return;
+        }
+        try {
+            const auto id = Native(safe_cast<String^>(statsList->SelectedItems[0]->Tag));
+            auto today = CurrentLocalDate();
+            const auto todayDay = habit::toDayNumber({today.Year,
+                static_cast<unsigned>(today.Month), static_cast<unsigned>(today.Day)});
+            const auto monthStart = habit::toDayNumber({today.Year,
+                static_cast<unsigned>(today.Month), 1});
+            const auto first = statsPeriodBox->SelectedIndex == 1 ? monthStart : todayDay - 6;
+            array<String^>^ weekdayNames = {L"Пн", L"Вт", L"Ср", L"Чт", L"Пт", L"Сб", L"Вс"};
+            for (const auto& record : repository_->listAll()) {
+                if (record.id != id) continue;
+                const auto completions = repository_->listCompletions(id);
+                const int count = todayDay - first + 1;
+                auto days = gcnew array<int>(count);
+                auto states = gcnew array<int>(count);
+                for (int i = 0; i < count; ++i) {
+                    const auto date = first + i;
+                    const bool due = habit::isDue(record.schedule, date);
+                    const bool done = completions.count(date) != 0;
+                    const int stateCode = !due ? (done ? 4 : 0) :
+                        (done ? 1 : (date == todayDay ? 3 : 2));
+                    const auto civil = habit::fromDayNumber(date);
+                    days[i] = static_cast<int>(civil.day);
+                    states[i] = stateCode;
+                    auto row = gcnew ListViewItem(String::Format(L"{0:D2}.{1:D2}.{2:D4}",
+                        civil.day, civil.month, civil.year));
+                    row->SubItems->Add(weekdayNames[habit::isoWeekday(date) - 1]);
+                    row->SubItems->Add(stateCode == 0 ? L"Не планировалось" :
+                        stateCode == 1 ? L"Выполнено" :
+                        stateCode == 2 ? L"Пропущено" :
+                        stateCode == 3 ? L"Ожидается сегодня" : L"Вне текущего расписания");
+                    historyList->Items->Insert(0, row);
+                }
+                historyChart->SetData(days, states);
+                return;
+            }
+        } catch (const std::exception&) {
+            historyList->Items->Clear();
+            historyChart->SetData(gcnew array<int>(0), gcnew array<int>(0));
+        }
+    }
+
+    void SyncDayPicker() {
+        updatingDayPicker = true;
+        auto today = CurrentLocalDate();
+        dayPicker->MinDate = DateTime(1753, 1, 1);
+        dayPicker->MaxDate = DateTime(9998, 12, 31);
+        dayPicker->Value = today;
+        dayPicker->MinDate = today.AddDays(-repository_->getSettings().pastEditDays);
+        dayPicker->MaxDate = today;
+        dayPicker->Enabled = repository_->getSettings().pastEditDays > 0;
+        updatingDayPicker = false;
+    }
+
+    void OnDateChanged(Object^, EventArgs^) {
+        if (!updatingDayPicker && statsList != nullptr) RefreshData();
+    }
+
+    void OnSaveSettings(Object^, EventArgs^) {
+        if (timezoneBox->SelectedIndex < 0) return;
+        try {
+            auto settings = repository_->getSettings();
+            settings.timeZoneId = Native(zoneChoices[timezoneBox->SelectedIndex]->Id);
+            settings.pastEditDays = pastDaysBox->SelectedIndex == 1 ? 7 :
+                (pastDaysBox->SelectedIndex == 2 ? 30 : 0);
+            repository_->saveSettings(settings);
+            SyncDayPicker();
+            RefreshData();
+        } catch (const std::exception&) {
+            MessageBox::Show(this, L"Не удалось сохранить настройки.", L"Ошибка",
+                MessageBoxButtons::OK, MessageBoxIcon::Error);
+        }
+    }
+
     void RefreshData() {
         try {
             repository_->purgeExpiredDeletes(UtcText(DateTime::UtcNow));
@@ -299,9 +543,16 @@ private:
             }
             todayList->Items->Clear();
             allList->Items->Clear();
+            String^ selectedStatsId = statsList->SelectedItems->Count > 0 ?
+                safe_cast<String^>(statsList->SelectedItems[0]->Tag) : nullptr;
+            refreshingStats = true;
             statsList->Items->Clear();
-            auto today = DateTime::Today;
-            const auto day = habit::toDayNumber({today.Year, static_cast<unsigned>(today.Month), static_cast<unsigned>(today.Day)});
+            auto today = CurrentLocalDate();
+            auto selectedDate = dayPicker->Value.Date;
+            const auto day = habit::toDayNumber({today.Year,
+                static_cast<unsigned>(today.Month), static_cast<unsigned>(today.Day)});
+            const auto selectedDay = habit::toDayNumber({selectedDate.Year,
+                static_cast<unsigned>(selectedDate.Month), static_cast<unsigned>(selectedDate.Day)});
             const auto items = repository_->listAll();
             int dueCount = 0;
             int doneCount = 0;
@@ -322,14 +573,15 @@ private:
                     static_cast<unsigned>(today.Month), 1});
                 const auto month = habit::summarize(record.schedule, completions, monthStart, day, day);
                 auto statsRow = gcnew ListViewItem(name);
+                statsRow->Tag = Managed(record.id);
                 statsRow->SubItems->Add(Convert::ToString(habit::currentStreak(record.schedule, completions, day)));
                 statsRow->SubItems->Add(Convert::ToString(habit::bestStreak(record.schedule, completions, day)));
                 statsRow->SubItems->Add(SummaryText(week));
                 statsRow->SubItems->Add(SummaryText(month));
                 statsList->Items->Add(statsRow);
-                if (record.active && habit::isDue(record.schedule, day)) {
+                if (record.active && habit::isDue(record.schedule, selectedDay)) {
                     ++dueCount;
-                    const bool completed = completions.count(day) != 0;
+                    const bool completed = completions.count(selectedDay) != 0;
                     if (completed) ++doneCount;
                     auto todayRow = gcnew ListViewItem(name);
                     todayRow->Tag = Managed(record.id);
@@ -339,14 +591,34 @@ private:
                     todayList->Items->Add(todayRow);
                 }
             }
-            todayCount->Text = String::Format(L"Сегодня: {0} из {1}", doneCount, dueCount);
+            const bool showingToday = selectedDate == today;
+            dayTitle->Text = showingToday ? L"Запланировано сегодня" :
+                String::Format(L"Запланировано на {0:dd.MM.yyyy}", selectedDate);
+            todayCount->Text = showingToday ?
+                String::Format(L"Сегодня: {0} из {1}", doneCount, dueCount) :
+                String::Format(L"{0:dd.MM.yyyy}: {1} из {2}", selectedDate, doneCount, dueCount);
+            if (statsList->Items->Count > 0) {
+                ListViewItem^ selected = statsList->Items[0];
+                for each (ListViewItem ^ row in statsList->Items) {
+                    if (selectedStatsId != nullptr &&
+                        safe_cast<String^>(row->Tag) == selectedStatsId) {
+                        selected = row;
+                        break;
+                    }
+                }
+                selected->Selected = true;
+            }
+            refreshingStats = false;
+            UpdateHistory();
         } catch (const std::exception&) {
+            refreshingStats = false;
             MessageBox::Show(this, L"Не удалось загрузить привычки из базы данных.", L"Ошибка", MessageBoxButtons::OK, MessageBoxIcon::Error);
         }
     }
 
     void OnAdd(Object^, EventArgs^) {
         auto dialog = gcnew HabitEditForm();
+        dialog->SetDefaultStartDate(CurrentLocalDate());
         if (dialog->ShowDialog(this) == System::Windows::Forms::DialogResult::OK) {
             habit::HabitRecord record;
             record.id = Native(Guid::NewGuid().ToString(L"D"));
@@ -409,10 +681,14 @@ private:
         }
         try {
             const auto id = Native(safe_cast<String^>(todayList->SelectedItems[0]->Tag));
-            auto today = DateTime::Today;
-            const auto day = habit::toDayNumber({today.Year,
+            auto today = CurrentLocalDate();
+            auto selectedDate = dayPicker->Value.Date;
+            const auto selectedDay = habit::toDayNumber({selectedDate.Year,
+                static_cast<unsigned>(selectedDate.Month), static_cast<unsigned>(selectedDate.Day)});
+            const auto todayDay = habit::toDayNumber({today.Year,
                 static_cast<unsigned>(today.Month), static_cast<unsigned>(today.Day)});
-            repository_->setCompleted(id, day, day, 0, completed);
+            repository_->setCompleted(id, selectedDay, todayDay,
+                repository_->getSettings().pastEditDays, completed);
             RefreshData();
         } catch (const std::exception&) {
             MessageBox::Show(this, L"Не удалось сохранить отметку. Проверьте доступность базы.",

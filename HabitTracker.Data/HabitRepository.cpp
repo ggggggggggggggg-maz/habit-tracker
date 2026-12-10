@@ -125,6 +125,7 @@ HabitRepository::HabitRepository(const std::wstring& databasePath) {
         db_ = nullptr;
         throw std::runtime_error(message);
     }
+    sqlite3_busy_timeout(db_, 5000);
     try { initialize(); }
     catch (...) { sqlite3_close(db_); db_ = nullptr; throw; }
 }
@@ -139,7 +140,7 @@ void HabitRepository::initialize() {
     int currentVersion = 0;
     {
         Statement version(db_, "PRAGMA user_version;");
-        if (sqlite3_step(version.get()) != SQLITE_ROW || sqlite3_column_int(version.get(), 0) > 3) {
+        if (sqlite3_step(version.get()) != SQLITE_ROW || sqlite3_column_int(version.get(), 0) > 4) {
             throw std::runtime_error("unsupported database version");
         }
         currentVersion = sqlite3_column_int(version.get(), 0);
@@ -169,7 +170,11 @@ void HabitRepository::initialize() {
         execute(db_, "ALTER TABLE habits ADD COLUMN updated_at_utc TEXT NULL;");
         execute(db_, "ALTER TABLE habits ADD COLUMN pending_delete_until_utc TEXT NULL;");
     }
-    execute(db_, "PRAGMA user_version=3;");
+    execute(db_, "CREATE TABLE IF NOT EXISTS settings ("
+                 "key TEXT PRIMARY KEY, value TEXT NOT NULL);");
+    execute(db_, "INSERT OR IGNORE INTO settings(key,value) VALUES"
+                 "('timezone_windows_id',''),('past_edit_days','0'),('start_at_login','0');");
+    execute(db_, "PRAGMA user_version=4;");
     execute(db_, "COMMIT;");
     } catch (...) {
         execute(db_, "ROLLBACK;");
@@ -370,6 +375,51 @@ std::vector<PendingDelete> HabitRepository::listPendingDeletes() const {
             columnText(statement.get(), 2)});
     }
     return result;
+}
+
+SettingsRecord HabitRepository::getSettings() const {
+    SettingsRecord result;
+    Statement statement(db_, "SELECT key,value FROM settings;");
+    while (true) {
+        const int status = sqlite3_step(statement.get());
+        if (status == SQLITE_DONE) break;
+        if (status != SQLITE_ROW) throw std::runtime_error(sqlite3_errmsg(db_));
+        const auto key = columnText(statement.get(), 0);
+        const auto value = columnText(statement.get(), 1);
+        if (key == L"timezone_windows_id") result.timeZoneId = value;
+        else if (key == L"past_edit_days") result.pastEditDays = std::stoi(value);
+        else if (key == L"start_at_login") result.startAtLogin = value == L"1";
+    }
+    return result;
+}
+
+void HabitRepository::saveSettings(const SettingsRecord& settings) {
+    if (settings.timeZoneId.empty() || settings.timeZoneId.size() > 200 ||
+        (settings.pastEditDays != 0 && settings.pastEditDays != 7 &&
+         settings.pastEditDays != 30)) {
+        throw std::invalid_argument("invalid settings");
+    }
+    execute(db_, "BEGIN IMMEDIATE;");
+    try {
+        Statement statement(db_, "INSERT INTO settings(key,value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value;");
+        const std::pair<std::wstring, std::wstring> values[] = {
+            {L"timezone_windows_id", settings.timeZoneId},
+            {L"past_edit_days", std::to_wstring(settings.pastEditDays)},
+            {L"start_at_login", settings.startAtLogin ? L"1" : L"0"}
+        };
+        for (const auto& pair : values) {
+            sqlite3_reset(statement.get());
+            sqlite3_clear_bindings(statement.get());
+            bindText(statement.get(), 1, pair.first);
+            bindText(statement.get(), 2, pair.second);
+            if (sqlite3_step(statement.get()) != SQLITE_DONE) throw std::runtime_error(sqlite3_errmsg(db_));
+        }
+        execute(db_, "COMMIT;");
+    } catch (...) {
+        execute(db_, "ROLLBACK;");
+        throw;
+    }
 }
 
 } // namespace habit

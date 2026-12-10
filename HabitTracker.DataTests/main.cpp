@@ -1,9 +1,12 @@
 #include "../HabitTracker.Data/HabitRepository.h"
+#include "../HabitTracker.Domain/Statistics.h"
+#include <winsqlite3.h>
 
 #include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 
 using namespace habit;
 
@@ -19,10 +22,28 @@ int main() {
         {
             HabitRepository repo(path.wstring());
             repo.add(source);
+            SettingsRecord settings;
+            settings.timeZoneId = L"Russian Standard Time";
+            settings.pastEditDays = 7;
+            settings.startAtLogin = true;
+            repo.saveSettings(settings);
             if (repo.listAll().size() != 1) throw std::runtime_error("insert failed");
         }
         {
             HabitRepository reopened(path.wstring());
+            const auto settings = reopened.getSettings();
+            if (settings.timeZoneId != L"Russian Standard Time" ||
+                settings.pastEditDays != 7 || !settings.startAtLogin) {
+                throw std::runtime_error("settings did not persist");
+            }
+            try {
+                auto invalid = settings;
+                invalid.pastEditDays = 14;
+                reopened.saveSettings(invalid);
+                throw std::runtime_error("invalid correction window was saved");
+            } catch (const std::invalid_argument&) {
+                // Validation must reject unsupported windows.
+            }
             const auto items = reopened.listAll();
             if (items.size() != 1 || items[0].name != source.name || items[0].description != source.description) {
                 throw std::runtime_error("Unicode data did not survive reopen");
@@ -34,10 +55,22 @@ int main() {
             if (reopened.listAll()[0].active) throw std::runtime_error("active flag did not persist");
             const auto ninth = toDayNumber({2026, 12, 9});
             const auto eleventh = toDayNumber({2026, 12, 11});
-            reopened.setCompleted(source.id, ninth, eleventh, 7, true);
-            reopened.setCompleted(source.id, ninth, eleventh, 7, true);
+            HabitRepository concurrent(path.wstring());
+            std::exception_ptr firstError, secondError;
+            std::thread first([&] {
+                try { reopened.setCompleted(source.id, ninth, eleventh, 7, true); }
+                catch (...) { firstError = std::current_exception(); }
+            });
+            std::thread second([&] {
+                try { concurrent.setCompleted(source.id, ninth, eleventh, 7, true); }
+                catch (...) { secondError = std::current_exception(); }
+            });
+            first.join();
+            second.join();
+            if (firstError) std::rethrow_exception(firstError);
+            if (secondError) std::rethrow_exception(secondError);
             if (reopened.listCompletions(source.id).size() != 1) {
-                throw std::runtime_error("completion was not idempotent");
+                throw std::runtime_error("concurrent completion was not idempotent");
             }
             auto expectInvalid = [&](DayNumber date, DayNumber today, int window) {
                 try {
@@ -57,6 +90,16 @@ int main() {
                 reopened.listCompletions(source.id).count(ninth) != 1) {
                 throw std::runtime_error("editing lost habit data or completion history");
             }
+            source.schedule.frequency = Frequency::SelectedWeekdays;
+            source.schedule.weekdaysMask = 1; // Monday; the saved Wednesday mark is now outside the schedule.
+            reopened.update(source);
+            const auto outside = summarize(source.schedule,
+                reopened.listCompletions(source.id), ninth, ninth, eleventh);
+            if (outside.outsideScheduleCompletions != 1 || outside.due != 0) {
+                throw std::runtime_error("edited schedule lost or counted an outside mark");
+            }
+            source.schedule.frequency = Frequency::Daily;
+            reopened.update(source);
             reopened.setCompleted(source.id, ninth, eleventh, 7, false);
             if (!reopened.listCompletions(source.id).empty()) {
                 throw std::runtime_error("completion removal failed");
@@ -105,6 +148,22 @@ int main() {
             HabitRepository reopened(path.wstring());
             if (reopened.listAll()[0].id != L"sort-002") {
                 throw std::runtime_error("reordering did not persist");
+            }
+        }
+        {
+            sqlite3* legacy = nullptr;
+            if (sqlite3_open16(path.c_str(), &legacy) != SQLITE_OK) {
+                throw std::runtime_error("legacy database open failed");
+            }
+            const int status = sqlite3_exec(legacy,
+                "DROP TABLE settings; PRAGMA user_version=3;", nullptr, nullptr, nullptr);
+            sqlite3_close(legacy);
+            if (status != SQLITE_OK) throw std::runtime_error("legacy database setup failed");
+            HabitRepository upgraded(path.wstring());
+            const auto defaults = upgraded.getSettings();
+            if (!defaults.timeZoneId.empty() || defaults.pastEditDays != 0 ||
+                upgraded.listAll()[0].id != L"sort-002") {
+                throw std::runtime_error("version 3 to 4 migration lost data");
             }
         }
         std::filesystem::remove(path);
