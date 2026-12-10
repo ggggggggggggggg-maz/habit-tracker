@@ -10,7 +10,7 @@
 
 Требуется Visual Studio с компонентом C++/CLI, платформенным инструментарием MSVC v145 и targeting pack .NET Framework 4.8. Откройте `HabitTracker.sln`, выберите `Debug | x64` и соберите решение. Для сборки и запуска проверок одной командой выполните `run-tests.cmd`. Проект Windows Forms — `HabitTracker.App`.
 
-Сборка использует .NET Framework 4.8, потому что на рабочем компьютере отсутствует targeting pack 4.8.1. Перед выпуском можно повысить целевую версию после установки соответствующего пакета. Debug-сборка хранит отдельную тестовую базу в `build/Debug/debug-data`, а Release-сборка использует `%LOCALAPPDATA%\HabitTracker\habits.db`.
+Сборка использует .NET Framework 4.8. Debug-сборка хранит отдельную тестовую базу в `build/Debug/debug-data`, а Release-сборка использует `%LOCALAPPDATA%\HabitTracker\habits.db`.
 
 Хранилище использует системную библиотеку Windows `winsqlite3.dll` через нативную библиотеку `HabitTracker.Data`. Отдельный NuGet-пакет для SQLite не нужен. Целевая система — Windows 11.
 

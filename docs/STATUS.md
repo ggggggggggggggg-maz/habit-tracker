@@ -17,7 +17,7 @@
 
 ## Принятые технические уточнения
 
-- В доступной среде установлен Visual Studio 2026 с MSVC v145 и targeting pack .NET Framework 4.8. Поэтому текущая сборка использует их вместо Visual Studio 2022, v143 и .NET Framework 4.8.1 из ТЗ.
-- SQLite остаётся SQLite; вместо NuGet-провайдера используется системная `winsqlite3.dll` Windows 11. Это убирает внешнюю зависимость и позволяет собирать проект без сети.
+- В доступной среде установлен Visual Studio 2026 с MSVC v145 и targeting pack .NET Framework 4.8. ТЗ обновлено так, чтобы допускать доступную версию Visual Studio и .NET Framework 4.8.
+- SQLite реализована через системную `winsqlite3.dll` Windows 11. ТЗ обновлено для этой схемы; внешний NuGet-пакет не требуется.
 - Debug-сборка пишет тестовую базу рядом с собой, Release — в `%LOCALAPPDATA%\HabitTracker`.
 
