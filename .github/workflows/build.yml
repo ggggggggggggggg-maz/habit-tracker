@@ -1,0 +1,29 @@
+name: Windows build and tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test Debug x64
+        shell: pwsh
+        run: |
+          $env:HT_TOOLSET = 'v143'
+          .\run-tests.cmd Debug
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build and test Release x64
+        shell: pwsh
+        run: |
+          $env:HT_TOOLSET = 'v143'
+          .\run-tests.cmd Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HabitTracker-Release-x64
+          path: |
+            build/Release/HabitTracker.exe
+            build/Release/HabitTracker.exe.config

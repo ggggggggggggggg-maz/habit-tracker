@@ -18,25 +18,32 @@ private:
     DateTimePicker^ startPicker;
     ComboBox^ colorBox;
     ErrorProvider^ errors;
+    CheckBox^ reminderEnabled;
+    DateTimePicker^ reminderTime;
+    ComboBox^ snoozeBox;
 
 public:
     HabitEditForm() {
         Text = L"Добавить привычку";
         StartPosition = FormStartPosition::CenterParent;
-        FormBorderStyle = System::Windows::Forms::FormBorderStyle::FixedDialog;
+        FormBorderStyle = System::Windows::Forms::FormBorderStyle::Sizable;
         MinimizeBox = false;
         MaximizeBox = false;
         AutoScaleMode = System::Windows::Forms::AutoScaleMode::Dpi;
-        ClientSize = Drawing::Size(500, 530);
+        MinimumSize = Drawing::Size(510, 650);
+        ClientSize = Drawing::Size(560, 680);
+        BackColor = Color::FromArgb(247, 248, 252);
+        Font = gcnew Drawing::Font(L"Segoe UI", 10);
 
         auto layout = gcnew TableLayoutPanel();
         layout->Dock = DockStyle::Fill;
         layout->Padding = System::Windows::Forms::Padding(18);
         layout->ColumnCount = 2;
-        layout->ColumnStyles->Add(gcnew ColumnStyle(SizeType::Absolute, 140));
-        layout->ColumnStyles->Add(gcnew ColumnStyle(SizeType::Percent, 100));
-        layout->RowCount = 8;
+        layout->ColumnStyles->Add(gcnew ColumnStyle(SizeType::Percent, 32));
+        layout->ColumnStyles->Add(gcnew ColumnStyle(SizeType::Percent, 68));
+        layout->RowCount = 11;
         for (int i = 0; i < 7; ++i) layout->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, i == 3 ? 136.0f : 48.0f));
+        for (int i = 0; i < 3; ++i) layout->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 48));
         layout->RowStyles->Add(gcnew RowStyle(SizeType::Percent, 100));
         Controls->Add(layout);
 
@@ -96,13 +103,32 @@ public:
         cancel->Width = 100;
         cancel->DialogResult = System::Windows::Forms::DialogResult::Cancel;
         buttons->Controls->Add(cancel);
-        layout->Controls->Add(buttons, 1, 7);
+        reminderEnabled = gcnew CheckBox();
+        reminderEnabled->Text = L"Напоминать";
+        reminderEnabled->Dock = DockStyle::Fill;
+        reminderEnabled->CheckedChanged += gcnew EventHandler(this, &HabitEditForm::OnReminderChanged);
+        layout->Controls->Add(reminderEnabled, 1, 7);
+        reminderTime = gcnew DateTimePicker();
+        reminderTime->Format = DateTimePickerFormat::Custom;
+        reminderTime->CustomFormat = L"HH:mm";
+        reminderTime->ShowUpDown = true;
+        reminderTime->Value = DateTime::Today.AddHours(9);
+        reminderTime->Dock = DockStyle::Fill;
+        AddRow(layout, 8, L"Время", reminderTime);
+        snoozeBox = gcnew ComboBox();
+        snoozeBox->DropDownStyle = ComboBoxStyle::DropDownList;
+        snoozeBox->Items->AddRange(gcnew array<Object^>{L"5 минут", L"10 минут", L"15 минут", L"30 минут"});
+        snoozeBox->SelectedIndex = 1;
+        snoozeBox->Dock = DockStyle::Fill;
+        AddRow(layout, 9, L"Отложить на", snoozeBox);
+        layout->Controls->Add(buttons, 1, 10);
         AcceptButton = save;
         CancelButton = cancel;
 
         errors = gcnew ErrorProvider();
         errors->ContainerControl = this;
         OnFrequencyChanged(nullptr, EventArgs::Empty);
+        OnReminderChanged(nullptr, EventArgs::Empty);
     }
 
     property String^ HabitName { String^ get() { return nameBox->Text->Trim(); } }
@@ -117,6 +143,14 @@ public:
     }
     property int IntervalDays { int get() { return Decimal::ToInt32(intervalBox->Value); } }
     property DateTime StartDate { DateTime get() { return startPicker->Value.Date; } }
+    property bool ReminderEnabled { bool get() { return reminderEnabled->Checked; } }
+    property int ReminderHour { int get() { return reminderTime->Value.Hour; } }
+    property int ReminderMinute { int get() { return reminderTime->Value.Minute; } }
+    property int SnoozeMinutes { int get() {
+        switch (snoozeBox->SelectedIndex) {
+        case 0: return 5; case 2: return 15; case 3: return 30; default: return 10;
+        }
+    } }
     property String^ ColorHex {
         String^ get() {
             switch (colorBox->SelectedIndex) {
@@ -129,6 +163,12 @@ public:
     }
 
     void SetDefaultStartDate(DateTime date) { startPicker->Value = date.Date; }
+    void LoadReminder(const habit::ReminderRecord& reminder) {
+        reminderEnabled->Checked = reminder.enabled;
+        reminderTime->Value = DateTime::Today.AddHours(reminder.hour).AddMinutes(reminder.minute);
+        array<int>^ values = {5, 10, 15, 30};
+        for (int i = 0; i < values->Length; ++i) if (values[i] == reminder.snoozeMinutes) snoozeBox->SelectedIndex = i;
+    }
 
     void LoadHabit(const habit::HabitRecord& habit) {
         Text = L"Изменить привычку";
@@ -161,6 +201,10 @@ private:
     void OnFrequencyChanged(Object^, EventArgs^) {
         weekdayBox->Enabled = frequencyBox->SelectedIndex == 1;
         intervalBox->Enabled = frequencyBox->SelectedIndex == 2;
+    }
+    void OnReminderChanged(Object^, EventArgs^) {
+        reminderTime->Enabled = reminderEnabled->Checked;
+        snoozeBox->Enabled = reminderEnabled->Checked;
     }
 
     void OnSave(Object^, EventArgs^) {

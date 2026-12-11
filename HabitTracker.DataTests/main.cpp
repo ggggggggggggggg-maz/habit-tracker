@@ -53,6 +53,31 @@ int main() {
             }
             reopened.setActive(source.id, false);
             if (reopened.listAll()[0].active) throw std::runtime_error("active flag did not persist");
+            ReminderRecord reminder;
+            reminder.id = L"reminder-001";
+            reminder.habitId = source.id;
+            reminder.hour = 9;
+            reminder.minute = 30;
+            reminder.enabled = true;
+            reminder.snoozeMinutes = 10;
+            reopened.saveReminder(reminder);
+            const auto savedReminder = reopened.getReminder(source.id);
+            if (!savedReminder || savedReminder->hour != 9 || savedReminder->minute != 30 ||
+                reopened.listReminders().size() != 1) {
+                throw std::runtime_error("reminder did not persist");
+            }
+            if (!reopened.markReminderFired(source.id, L"2026-12-11|09:30") ||
+                reopened.markReminderFired(source.id, L"2026-12-11|09:30")) {
+                throw std::runtime_error("reminder firing was not idempotent");
+            }
+            reopened.snoozeReminder(source.id, L"2026-12-11T09:40:00.000Z");
+            if (reopened.getReminder(source.id)->snoozedUntilUtc.empty()) {
+                throw std::runtime_error("reminder snooze was not saved");
+            }
+            reopened.clearReminderSnooze(source.id);
+            if (!reopened.getReminder(source.id)->snoozedUntilUtc.empty()) {
+                throw std::runtime_error("reminder snooze was not cleared");
+            }
             const auto ninth = toDayNumber({2026, 12, 9});
             const auto eleventh = toDayNumber({2026, 12, 11});
             HabitRepository concurrent(path.wstring());
@@ -128,7 +153,7 @@ int main() {
             }
             reopened.purgeExpiredDeletes(L"2026-12-11T12:00:06.000Z");
             if (!reopened.listPendingDeletes().empty() || !reopened.listAll().empty() ||
-                !reopened.listCompletions(source.id).empty()) {
+                !reopened.listCompletions(source.id).empty() || reopened.getReminder(source.id)) {
                 throw std::runtime_error("expired deletion did not cascade");
             }
             HabitRecord first = source;
@@ -166,9 +191,66 @@ int main() {
                 throw std::runtime_error("version 3 to 4 migration lost data");
             }
         }
+        const auto legacyPath = std::filesystem::temp_directory_path() /
+            (L"habittracker-legacy-" + std::to_wstring(suffix) + L".db");
+        {
+            sqlite3* legacy = nullptr;
+            if (sqlite3_open16(legacyPath.c_str(), &legacy) != SQLITE_OK)
+                throw std::runtime_error("version 5 database open failed");
+            const int status = sqlite3_exec(legacy,
+                "CREATE TABLE habits (id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL,"
+                "frequency_type INTEGER NOT NULL,weekdays_mask INTEGER NOT NULL,interval_days INTEGER NOT NULL,"
+                "start_date TEXT NOT NULL,color TEXT NOT NULL,is_active INTEGER NOT NULL,sort_order INTEGER NOT NULL,"
+                "created_at_utc TEXT NOT NULL,updated_at_utc TEXT,pending_delete_until_utc TEXT);"
+                "CREATE TABLE completions (id TEXT PRIMARY KEY,habit_id TEXT REFERENCES habits(id) ON DELETE CASCADE,"
+                "local_date TEXT NOT NULL,created_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),UNIQUE(habit_id,local_date));"
+                "CREATE TABLE reminders (id TEXT PRIMARY KEY,habit_id TEXT UNIQUE REFERENCES habits(id) ON DELETE CASCADE,"
+                "local_time TEXT NOT NULL,enabled INTEGER NOT NULL,snooze_minutes INTEGER NOT NULL,"
+                "snoozed_until_utc TEXT,last_fired_key TEXT);"
+                "INSERT INTO habits VALUES('legacy-001','Legacy','description',1,5,1,'2026-12-07',"
+                "'#4F46E5',1,0,'2026-12-07T00:00:00Z',NULL,NULL);"
+                "INSERT INTO completions VALUES('legacy-mark','legacy-001','2026-12-09','2026-12-09T00:00:00Z');"
+                "INSERT INTO reminders VALUES('legacy-reminder','legacy-001','09:30',1,10,NULL,NULL);"
+                "PRAGMA user_version=5;", nullptr, nullptr, nullptr);
+            sqlite3_close(legacy);
+            if (status != SQLITE_OK) throw std::runtime_error("version 5 fixture failed");
+        }
+        {
+            HabitRepository migrated(legacyPath.wstring());
+            const auto items = migrated.listAll();
+            if (items.size() != 1 || items[0].schedule.frequency != Frequency::SelectedWeekdays ||
+                migrated.listCompletions(L"legacy-001").size() != 1 ||
+                !migrated.getReminder(L"legacy-001")) {
+                throw std::runtime_error("version 5 to 6 migration lost related data");
+            }
+            migrated.setCompleted(L"legacy-001", toDayNumber({2026, 12, 7}),
+                toDayNumber({2026, 12, 9}), 7, true);
+            HabitRecord added = items[0];
+            added.id = L"legacy-added";
+            added.name = L"Added after migration";
+            migrated.add(added);
+            if (migrated.listAll().size() != 2)
+                throw std::runtime_error("new habit failed after migration");
+        }
+        {
+            sqlite3* check = nullptr;
+            if (sqlite3_open16(legacyPath.c_str(), &check) != SQLITE_OK)
+                throw std::runtime_error("migrated database reopen failed");
+            sqlite3_stmt* statement = nullptr;
+            sqlite3_prepare_v2(check, "SELECT frequency_type FROM habits WHERE id='legacy-001';",
+                -1, &statement, nullptr);
+            const bool converted = sqlite3_step(statement) == SQLITE_ROW &&
+                std::string(reinterpret_cast<const char*>(sqlite3_column_text(statement, 0))) == "weekday";
+            sqlite3_finalize(statement);
+            sqlite3_close(check);
+            if (!converted) throw std::runtime_error("frequency was not converted to text");
+        }
         std::filesystem::remove(path);
         std::filesystem::remove(path.wstring() + L"-wal");
         std::filesystem::remove(path.wstring() + L"-shm");
+        std::filesystem::remove(legacyPath);
+        std::filesystem::remove(legacyPath.wstring() + L"-wal");
+        std::filesystem::remove(legacyPath.wstring() + L"-shm");
         std::cout << "PASS: SQLite habits, completions, editing and undoable deletion\n";
         return 0;
     } catch (const std::exception& error) {

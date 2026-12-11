@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MainForm.h"
+#include "ReminderPopupForm.h"
 #include <vcclr.h>
 #include <string>
 
@@ -16,6 +17,8 @@ private:
     NotifyIcon^ tray;
     habit::HabitRepository* repository_ = nullptr;
     bool exiting = false;
+    System::Windows::Forms::Timer^ reminderTimer;
+    System::Collections::Generic::Dictionary<String^, ReminderPopupForm^>^ popups;
 
 public:
     HabitApplicationContext() {
@@ -43,11 +46,20 @@ public:
         quit->Click += gcnew EventHandler(this, &HabitApplicationContext::OnQuit);
         menu->Items->Add(quit);
         tray->ContextMenuStrip = menu;
+        auto reminders = gcnew ToolStripMenuItem(L"Напоминания");
+        reminders->Click += gcnew EventHandler(this, &HabitApplicationContext::OnReminders);
+        menu->Items->Insert(1, reminders);
         tray->DoubleClick += gcnew EventHandler(this, &HabitApplicationContext::OnOpen);
         tray->Visible = true;
 
         MainForm = window;
         window->Show();
+        popups = gcnew System::Collections::Generic::Dictionary<String^, ReminderPopupForm^>();
+        reminderTimer = gcnew System::Windows::Forms::Timer();
+        reminderTimer->Interval = 30000;
+        reminderTimer->Tick += gcnew EventHandler(this, &HabitApplicationContext::OnReminderTick);
+        reminderTimer->Start();
+        CheckReminders();
     }
 
 private:
@@ -65,8 +77,155 @@ private:
         window->Activate();
     }
 
+    static std::wstring Native(String^ value) {
+        pin_ptr<const wchar_t> chars = PtrToStringChars(value);
+        return std::wstring(chars);
+    }
+
+    TimeZoneInfo^ SelectedZone() {
+        try {
+            const auto id = repository_->getSettings().timeZoneId;
+            return id.empty() ? TimeZoneInfo::Local : TimeZoneInfo::FindSystemTimeZoneById(gcnew String(id.c_str()));
+        } catch (Exception^) {
+            return TimeZoneInfo::Local;
+        }
+    }
+
+    void OnReminderTick(Object^, EventArgs^) { CheckReminders(); }
+
+    void CheckReminders() {
+        try {
+            const auto nowUtc = DateTime::UtcNow;
+            auto local = TimeZoneInfo::ConvertTimeFromUtc(nowUtc, SelectedZone());
+            const auto today = habit::toDayNumber({local.Year,
+                static_cast<unsigned>(local.Month), static_cast<unsigned>(local.Day)});
+            const auto dateKey = local.ToString(L"yyyy-MM-dd", System::Globalization::CultureInfo::InvariantCulture);
+            const auto items = repository_->listAll();
+            for each (ReminderPopupForm ^ popup in gcnew System::Collections::Generic::List<ReminderPopupForm^>(popups->Values)) {
+                bool valid = false;
+                for (const auto& item : items) {
+                    if (item.id != Native(popup->HabitId)) continue;
+                    const auto reminder = repository_->getReminder(item.id);
+                    valid = popup->DateKey == dateKey && item.active &&
+                        habit::isDue(item.schedule, today) && reminder && reminder->enabled &&
+                        repository_->listCompletions(item.id).count(today) == 0;
+                    break;
+                }
+                if (!valid) DismissPopup(popup);
+            }
+            for (const auto& item : items) {
+                if (!item.active || !habit::isDue(item.schedule, today) ||
+                    repository_->listCompletions(item.id).count(today) != 0) continue;
+                const auto reminder = repository_->getReminder(item.id);
+                if (!reminder || !reminder->enabled) continue;
+                auto id = gcnew String(item.id.c_str());
+                if (popups->ContainsKey(id)) continue;
+                const auto eventKey = dateKey + L"|" +
+                    String::Format(L"{0:D2}:{1:D2}", reminder->hour, reminder->minute);
+                bool show = false;
+                if (!reminder->snoozedUntilUtc.empty() &&
+                    (gcnew String(reminder->lastFiredKey.c_str()))->StartsWith(dateKey + L"|")) {
+                    auto until = DateTime::Parse(gcnew String(reminder->snoozedUntilUtc.c_str()),
+                        System::Globalization::CultureInfo::InvariantCulture,
+                        System::Globalization::DateTimeStyles::RoundtripKind);
+                    if (until <= nowUtc) {
+                        repository_->clearReminderSnooze(item.id);
+                        show = (nowUtc - until).TotalMinutes <= 1.0;
+                    }
+                } else if (local.Hour == reminder->hour && local.Minute == reminder->minute) {
+                    show = repository_->markReminderFired(item.id, Native(eventKey));
+                }
+                if (!show) continue;
+                auto popup = gcnew ReminderPopupForm(id, gcnew String(item.name.c_str()),
+                    dateKey, reminder->snoozeMinutes);
+                popup->Completed += gcnew EventHandler(this, &HabitApplicationContext::OnPopupCompleted);
+                popup->Snoozed += gcnew EventHandler(this, &HabitApplicationContext::OnPopupSnoozed);
+                popups->Add(id, popup);
+                popup->Show();
+                UpdatePendingTitle();
+                tray->ShowBalloonTip(3000, L"Пора выполнить привычку",
+                    gcnew String(item.name.c_str()), ToolTipIcon::Info);
+            }
+        } catch (const std::exception&) {
+            tray->ShowBalloonTip(3000, L"Напоминания", L"Не удалось проверить напоминания. Проверьте базу данных.", ToolTipIcon::Warning);
+        } catch (Exception^) {
+            tray->ShowBalloonTip(3000, L"Напоминания", L"Не удалось проверить время напоминания.", ToolTipIcon::Warning);
+        }
+    }
+
+    void DismissPopup(ReminderPopupForm^ popup) {
+        popups->Remove(popup->HabitId);
+        popup->AllowClose = true;
+        popup->Close();
+        UpdatePendingTitle();
+    }
+
+    void UpdatePendingTitle() {
+        window->Text = popups->Count == 0 ? L"Трекер привычек" :
+            String::Format(L"Трекер привычек — напоминаний: {0}", popups->Count);
+    }
+
+    void OnPopupCompleted(Object^ sender, EventArgs^) {
+        auto popup = safe_cast<ReminderPopupForm^>(sender);
+        try {
+            auto local = TimeZoneInfo::ConvertTimeFromUtc(DateTime::UtcNow, SelectedZone());
+            if (popup->DateKey != local.ToString(L"yyyy-MM-dd",
+                System::Globalization::CultureInfo::InvariantCulture)) {
+                DismissPopup(popup);
+                return;
+            }
+            auto today = habit::toDayNumber({local.Year,
+                static_cast<unsigned>(local.Month), static_cast<unsigned>(local.Day)});
+            bool valid = false;
+            for (const auto& item : repository_->listAll()) {
+                if (item.id == Native(popup->HabitId)) {
+                    const auto reminder = repository_->getReminder(item.id);
+                    valid = item.active && habit::isDue(item.schedule, today) &&
+                        reminder && reminder->enabled;
+                    break;
+                }
+            }
+            if (!valid) { DismissPopup(popup); return; }
+            repository_->setCompleted(Native(popup->HabitId), today, today,
+                repository_->getSettings().pastEditDays, true);
+            DismissPopup(popup);
+            window->RefreshVisibleData();
+        } catch (const std::exception&) {
+            MessageBox::Show(popup, L"Не удалось сохранить отметку.", L"Ошибка",
+                MessageBoxButtons::OK, MessageBoxIcon::Error);
+        }
+    }
+
+    void OnPopupSnoozed(Object^ sender, EventArgs^) {
+        auto popup = safe_cast<ReminderPopupForm^>(sender);
+        try {
+            const auto reminder = repository_->getReminder(Native(popup->HabitId));
+            if (!reminder) { DismissPopup(popup); return; }
+            auto until = DateTime::UtcNow.AddMinutes(reminder->snoozeMinutes).ToString(
+                L"yyyy-MM-ddTHH:mm:ss.fffZ", System::Globalization::CultureInfo::InvariantCulture);
+            repository_->snoozeReminder(Native(popup->HabitId), Native(until));
+            DismissPopup(popup);
+        } catch (const std::exception&) {
+            MessageBox::Show(popup, L"Не удалось отложить напоминание.", L"Ошибка",
+                MessageBoxButtons::OK, MessageBoxIcon::Error);
+        }
+    }
+
+    void OnReminders(Object^, EventArgs^) {
+        if (popups->Count == 0) { OnOpen(nullptr, EventArgs::Empty); return; }
+        for each (ReminderPopupForm ^ popup in popups->Values) {
+            popup->Show();
+            popup->Activate();
+        }
+    }
+
     void OnQuit(Object^, EventArgs^) {
         exiting = true;
+        reminderTimer->Stop();
+        for each (ReminderPopupForm ^ popup in popups->Values) {
+            popup->AllowClose = true;
+            popup->Close();
+        }
         tray->Visible = false;
         window->Close();
         delete repository_;

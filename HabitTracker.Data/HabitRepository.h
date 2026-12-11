@@ -4,6 +4,7 @@
 
 #include <string>
 #include <set>
+#include <optional>
 #include <vector>
 
 struct sqlite3;
@@ -32,6 +33,17 @@ struct SettingsRecord {
     bool startAtLogin = false;
 };
 
+struct ReminderRecord {
+    std::wstring id;
+    std::wstring habitId;
+    int hour = 9;
+    int minute = 0;
+    bool enabled = false;
+    int snoozeMinutes = 10;
+    std::wstring snoozedUntilUtc;
+    std::wstring lastFiredKey;
+};
+
 class HabitRepository final {
 public:
     explicit HabitRepository(const std::wstring& databasePath);
@@ -53,6 +65,12 @@ public:
     std::vector<PendingDelete> listPendingDeletes() const;
     SettingsRecord getSettings() const;
     void saveSettings(const SettingsRecord& settings);
+    std::optional<ReminderRecord> getReminder(const std::wstring& habitId) const;
+    std::vector<ReminderRecord> listReminders() const;
+    void saveReminder(const ReminderRecord& reminder);
+    bool markReminderFired(const std::wstring& habitId, const std::wstring& eventKey);
+    void snoozeReminder(const std::wstring& habitId, const std::wstring& untilUtc);
+    void clearReminderSnooze(const std::wstring& habitId);
 
 private:
     sqlite3* db_ = nullptr;
