@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "HabitEditForm.h"
 #include "HabitDetailsForm.h"
@@ -67,6 +67,12 @@ public:
         AutoScaleMode = System::Windows::Forms::AutoScaleMode::Dpi;
         Font = gcnew Drawing::Font(L"Segoe UI", 10);
         BackColor = Color::FromArgb(243, 244, 250);
+        // Иконка окна берётся из ресурса самого EXE, чтобы совпадала с иконкой файла.
+        try {
+            auto exeIcon = Drawing::Icon::ExtractAssociatedIcon(Application::ExecutablePath);
+            if (exeIcon != nullptr) Icon = exeIcon;
+        } catch (Exception^) {
+        }
 
         auto outer = gcnew TableLayoutPanel();
         outer->Dock = DockStyle::Fill;
