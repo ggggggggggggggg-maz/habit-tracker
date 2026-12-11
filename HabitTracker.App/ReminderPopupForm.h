@@ -14,7 +14,8 @@ public:
     property String^ DateKey;
     property bool AllowClose;
 
-    ReminderPopupForm(String^ habitId, String^ habitName, String^ dateKey, int snoozeMinutes) {
+    ReminderPopupForm(String^ habitId, String^ habitName, String^ dateKey,
+        int snoozeMinutes, int stackIndex) {
         HabitId = habitId;
         DateKey = dateKey;
         Text = L"Напоминание о привычке";
@@ -66,7 +67,11 @@ public:
         buttons->Controls->Add(later);
         area->Controls->Add(buttons, 0, 2);
         auto bounds = Screen::PrimaryScreen->WorkingArea;
-        Location = Point(bounds.Right - Width - 16, bounds.Bottom - Height - 16);
+        const int rows = Math::Max(1, (bounds.Height - 32) / (Height + 10));
+        const int row = stackIndex % rows;
+        const int column = stackIndex / rows;
+        Location = Point(bounds.Right - Width - 16 - column * (Width + 10),
+            bounds.Bottom - Height - 16 - row * (Height + 10));
         FormClosing += gcnew FormClosingEventHandler(this, &ReminderPopupForm::OnFormClosing);
     }
 

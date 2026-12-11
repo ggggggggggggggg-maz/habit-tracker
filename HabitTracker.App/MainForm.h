@@ -25,6 +25,9 @@ private:
     ListView^ todayList;
     ListView^ allList;
     ListView^ statsList;
+    Label^ todayEmpty;
+    Label^ allEmpty;
+    Label^ statsEmpty;
     ListView^ historyList;
     HistoryChart^ historyChart;
     Panel^ historyHost;
@@ -140,6 +143,17 @@ private:
         list->BackColor = Color::White;
         list->Font = gcnew Drawing::Font(L"Segoe UI", 10);
         return list;
+    }
+
+    static Label^ MakeEmptyMessage(String^ text) {
+        auto label = gcnew Label();
+        label->Text = text;
+        label->Dock = DockStyle::Fill;
+        label->TextAlign = ContentAlignment::MiddleCenter;
+        label->BackColor = Color::White;
+        label->ForeColor = Color::FromArgb(112, 115, 140);
+        label->Font = gcnew Drawing::Font(L"Segoe UI", 11);
+        return label;
     }
 
     static void StyleControls(Control^ root) {
@@ -265,7 +279,13 @@ private:
         todayList->Columns->Add(L"Выполнение", 135);
         todayList->Columns->Add(L"Расписание", 220);
         todayList->Columns->Add(L"Серия", 100);
-        layout->Controls->Add(todayList, 0, 2);
+        auto listHost = gcnew Panel();
+        listHost->Dock = DockStyle::Fill;
+        listHost->Controls->Add(todayList);
+        todayEmpty = MakeEmptyMessage(L"На эту дату нет запланированных привычек.\r\nДобавьте первую привычку.");
+        listHost->Controls->Add(todayEmpty);
+        todayEmpty->BringToFront();
+        layout->Controls->Add(listHost, 0, 2);
         tabs->TabPages->Add(page);
     }
 
@@ -334,7 +354,13 @@ private:
         allList->Columns->Add(L"Состояние", 130);
         allList->Columns->Add(L"Дата начала", 120);
         allList->DoubleClick += gcnew EventHandler(this, &MainForm::OnDetails);
-        layout->Controls->Add(allList, 0, 2);
+        auto listHost = gcnew Panel();
+        listHost->Dock = DockStyle::Fill;
+        listHost->Controls->Add(allList);
+        allEmpty = MakeEmptyMessage(L"Пока нет привычек.\r\nНачните с кнопки «Добавить привычку».");
+        listHost->Controls->Add(allEmpty);
+        allEmpty->BringToFront();
+        layout->Controls->Add(listHost, 0, 2);
         tabs->TabPages->Add(page);
     }
 
@@ -347,7 +373,7 @@ private:
         controls->Dock = DockStyle::Fill;
         controls->AutoSize = true;
         auto note = gcnew Label();
-        note->Text = L"Неделя: последние 7 дней. Месяц: с первого числа по сегодня.";
+        note->Text = L"Неделя: 7 дней. Месяц: с 1-го числа.";
         note->AutoSize = true;
         note->Margin = System::Windows::Forms::Padding(0, 9, 18, 0);
         note->ForeColor = Color::FromArgb(90, 100, 115);
@@ -364,8 +390,8 @@ private:
         body->Dock = DockStyle::Fill;
         body->ColumnCount = 1;
         body->RowCount = 4;
-        body->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 128));
-        body->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 32));
+        body->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 84));
+        body->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 26));
         body->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 102));
         body->RowStyles->Add(gcnew RowStyle(SizeType::Percent, 100));
         statsList = MakeList();
@@ -375,7 +401,13 @@ private:
         statsList->Columns->Add(L"Неделя", 185);
         statsList->Columns->Add(L"Месяц", 185);
         statsList->SelectedIndexChanged += gcnew EventHandler(this, &MainForm::OnStatsSelectionChanged);
-        body->Controls->Add(statsList, 0, 0);
+        auto statsHost = gcnew Panel();
+        statsHost->Dock = DockStyle::Fill;
+        statsHost->Controls->Add(statsList);
+        statsEmpty = MakeEmptyMessage(L"Статистика появится после создания привычки.");
+        statsHost->Controls->Add(statsEmpty);
+        statsEmpty->BringToFront();
+        body->Controls->Add(statsHost, 0, 0);
         auto legend = gcnew Label();
         legend->Text = L"✓ выполнено   × пропущено   ? ожидается сегодня   – не планировалось   ! вне расписания";
         legend->Dock = DockStyle::Fill;
@@ -693,6 +725,9 @@ private:
                 }
             }
             const bool showingToday = selectedDate == today;
+            todayEmpty->Visible = todayList->Items->Count == 0;
+            allEmpty->Visible = allList->Items->Count == 0;
+            statsEmpty->Visible = statsList->Items->Count == 0;
             dayTitle->Text = showingToday ? L"Запланировано сегодня" :
                 String::Format(L"Запланировано на {0:dd.MM.yyyy}", selectedDate);
             todayCount->Text = showingToday ?

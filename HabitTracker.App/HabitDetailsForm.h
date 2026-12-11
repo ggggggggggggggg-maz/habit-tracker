@@ -46,17 +46,25 @@ public:
         String^ schedule = habit.schedule.frequency == habit::Frequency::Daily ? L"Каждый день" :
             habit.schedule.frequency == habit::Frequency::Interval ?
             String::Format(L"Каждые {0} дн.", habit.schedule.intervalDays) : L"По выбранным дням недели";
+        if (habit.schedule.frequency == habit::Frequency::SelectedWeekdays) {
+            array<String^>^ names = {L"Пн", L"Вт", L"Ср", L"Чт", L"Пт", L"Сб", L"Вс"};
+            auto chosen = gcnew System::Collections::Generic::List<String^>();
+            for (int i = 0; i < 7; ++i)
+                if ((habit.schedule.weekdaysMask & (1 << i)) != 0) chosen->Add(names[i]);
+            schedule += L": " + String::Join(L", ", chosen->ToArray());
+        }
         String^ reminderText = !reminder || !reminder->enabled ? L"Выключено" :
             String::Format(L"{0:D2}:{1:D2}, отложить на {2} мин.",
                 reminder->hour, reminder->minute, reminder->snoozeMinutes);
         auto info = gcnew Label();
         info->Text = String::Format(
             L"Описание: {0}\r\nРасписание: {1}\r\nДата начала: {2:D2}.{3:D2}.{4:D4}\r\n"
-            L"Состояние: {5}\r\nНапоминание: {6}\r\nТекущая серия: {7} дн.    Лучшая серия: {8} дн.",
+            L"Состояние: {5}    Цвет: {9}\r\nНапоминание: {6}\r\nТекущая серия: {7} дн.    Лучшая серия: {8} дн.",
             gcnew String(habit.description.c_str()), schedule, start.day, start.month, start.year,
             habit.active ? L"Активна" : L"Отключена", reminderText,
             habit::currentStreak(habit.schedule, completions, today),
-            habit::bestStreak(habit.schedule, completions, today));
+            habit::bestStreak(habit.schedule, completions, today),
+            gcnew String(habit.color.c_str()));
         info->Dock = DockStyle::Fill;
         info->AutoSize = true;
         info->Margin = System::Windows::Forms::Padding(0, 0, 0, 14);
