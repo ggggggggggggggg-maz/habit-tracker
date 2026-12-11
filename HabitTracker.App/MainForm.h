@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "HabitEditForm.h"
 #include "HabitDetailsForm.h"
@@ -564,7 +564,7 @@ private:
         auto privacy = gcnew Label();
         privacy->Text = L"Данные хранятся на этом компьютере в %LOCALAPPDATA%\\HabitTracker\\habits.db. "
                         L"База не зашифрована; доступ к ней ограничивается правами пользователя Windows. "
-                        L"После закрытия окна приложение остаётся в трее.";
+                        L"Крестик завершает приложение; работа в трее включается переключателем выше.";
         privacy->Dock = DockStyle::Fill;
         privacy->AutoSize = false;
         fields->Controls->Add(privacy, 0, 4);
