@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "HabitEditForm.h"
 #include "HabitDetailsForm.h"
@@ -1131,6 +1131,7 @@ private:
 };
 
 } // namespace HabitTrackerApp
+
 
 
 
