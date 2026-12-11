@@ -41,6 +41,8 @@ Release хранит базу в `%LOCALAPPDATA%\HabitTracker\habits.db`. Debug 
 - [Отчёт о проверках](docs/TEST_REPORT.md)
 - [Соответствие ТЗ](docs/TRACEABILITY.md)
 - [Отчёт по спринтам и Definition of Done](docs/SPRINT_REPORT.md)
+- [Процесс разработки](docs/PROCESS.md)
+- [Журнал дефектов](docs/BUGLOG.md)
 - [История версий](docs/CHANGELOG.md)
 - [Состояние и ограничения](docs/STATUS.md)
 
@@ -66,6 +68,7 @@ All current checks passed.
 
 Тест-план содержит 68 кейсов; фактически пройдено 36, остальные отмечены как не выполненные
 или не проверявшиеся — подробности в [TEST_PLAN.md](docs/TEST_PLAN.md) и [TEST_REPORT.md](docs/TEST_REPORT.md).
+
 
 
 

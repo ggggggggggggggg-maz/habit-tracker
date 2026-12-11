@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "HabitEditForm.h"
 #include "HabitDetailsForm.h"
@@ -128,13 +128,55 @@ public:
         BuildStatsPage(tabs);
         BuildSettingsPage(tabs);
         outer->Controls->Add(tabs, 0, 1);
+        todayList->ClientSizeChanged += gcnew EventHandler(this, &MainForm::OnListResized);
+        allList->ClientSizeChanged += gcnew EventHandler(this, &MainForm::OnListResized);
+        statsList->ClientSizeChanged += gcnew EventHandler(this, &MainForm::OnListResized);
+        if (historyList != nullptr) historyList->ClientSizeChanged += gcnew EventHandler(this, &MainForm::OnListResized);
         StyleControls(this);
 
         deleteTimer = gcnew System::Windows::Forms::Timer();
         deleteTimer->Interval = 500;
         deleteTimer->Tick += gcnew EventHandler(this, &MainForm::OnDeleteTimer);
         Shown += gcnew EventHandler(this, &MainForm::OnFirstShown);
+        Resize += gcnew EventHandler(this, &MainForm::OnFormResize);
         RefreshData();
+    }
+
+    // Колонки списков подстраиваются под ширину окна, чтобы не появлялась горизонтальная прокрутка.
+    void AdjustColumns(ListView^ list, array<int>^ weights) {
+        if (list == nullptr || list->Columns->Count == 0 || weights == nullptr) return;
+        const int available = list->ClientSize.Width - 2;
+        if (available < 200) return;
+        int total = 0;
+        for each (int weight in weights) total += weight;
+        if (total <= 0) return;
+        int used = 0;
+        for (int index = 0; index < list->Columns->Count && index < weights->Length; ++index) {
+            int width = index == weights->Length - 1
+                ? Math::Max(70, available - used)
+                : Math::Max(70, static_cast<int>(available * (static_cast<double>(weights[index]) / total)));
+            list->Columns[index]->Width = width;
+            used += width;
+        }
+    }
+
+    void AdjustAllColumns() {
+        AdjustColumns(todayList, gcnew array<int>{240, 120, 200, 90, 140});
+        AdjustColumns(allList, gcnew array<int>{250, 220, 130, 120});
+        AdjustColumns(statsList, gcnew array<int>{145, 105, 105, 185, 185});
+        AdjustColumns(historyList, gcnew array<int>{120, 100, 300});
+    }
+
+    void OnListResized(Object^ sender, EventArgs^) {
+        if (sender == todayList) AdjustColumns(todayList, gcnew array<int>{240, 120, 200, 90, 140});
+        else if (sender == allList) AdjustColumns(allList, gcnew array<int>{250, 220, 130, 120});
+        else if (sender == statsList) AdjustColumns(statsList, gcnew array<int>{145, 105, 105, 185, 185});
+        else if (sender == historyList) AdjustColumns(historyList, gcnew array<int>{120, 100, 300});
+    }
+
+    void OnFormResize(Object^, EventArgs^) {
+        AdjustAllColumns();
+        OnHeaderResize(nullptr, EventArgs::Empty);
     }
 
     void RefreshVisibleData() {
@@ -1010,6 +1052,7 @@ private:
     // При первом запуске предлагаем короткое обучение; отметку храним в настройках.
     void OnFirstShown(Object^, EventArgs^) {
         OnHeaderResize(nullptr, EventArgs::Empty);
+        AdjustAllColumns();
         try {
             if (services_->getSetting(L"onboarding_done", L"0") == L"1") return;
         } catch (const std::exception&) {
@@ -1131,6 +1174,8 @@ private:
 };
 
 } // namespace HabitTrackerApp
+
+
 
 
 
