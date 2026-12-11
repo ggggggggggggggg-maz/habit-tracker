@@ -34,6 +34,7 @@ private:
     ComboBox^ statsPeriodBox;
     bool refreshingStats = false;
     Label^ todayCount;
+    Drawing::Font^ boldRowFont;
     Label^ dayTitle;
     DateTimePicker^ dayPicker;
     ComboBox^ timezoneBox;
@@ -234,7 +235,8 @@ private:
         todayCount->AutoSize = true;
         todayCount->Text = L"Загрузка...";
         todayCount->ForeColor = Color::FromArgb(90, 100, 115);
-        todayCount->Margin = System::Windows::Forms::Padding(0, 9, 20, 0);
+        todayCount->Margin = System::Windows::Forms::Padding(0, 6, 20, 0);
+        todayCount->Font = gcnew Drawing::Font(L"Segoe UI", 11, FontStyle::Bold);
         auto actions = gcnew FlowLayoutPanel();
         actions->Dock = DockStyle::Fill;
         actions->AutoSize = true;
@@ -275,10 +277,11 @@ private:
         actions->Controls->Add(create);
         layout->Controls->Add(actions, 0, 1);
         todayList = MakeList();
-        todayList->Columns->Add(L"Привычка", 260);
-        todayList->Columns->Add(L"Выполнение", 135);
-        todayList->Columns->Add(L"Расписание", 220);
-        todayList->Columns->Add(L"Серия", 100);
+        todayList->Columns->Add(L"Привычка", 240);
+        todayList->Columns->Add(L"Выполнение", 120);
+        todayList->Columns->Add(L"Расписание", 200);
+        todayList->Columns->Add(L"Серия", 90);
+        todayList->Columns->Add(L"Неделя", 140);
         auto listHost = gcnew Panel();
         listHost->Dock = DockStyle::Fill;
         listHost->Controls->Add(todayList);
@@ -533,6 +536,13 @@ private:
             stats.completed, stats.due, percent, stats.missed);
     }
 
+    // Короткая сводка за неделю для списка «Сегодня»: «3/5 (60%)».
+    static String^ WeekText(const habit::PeriodStats& stats) {
+        if (stats.due == 0) return L"нет ожидаемых";
+        const int percent = static_cast<int>(100.0 * stats.completed / stats.due + 0.5);
+        return String::Format(L"{0}/{1} ({2}%)", stats.completed, stats.due, percent);
+    }
+
     static std::wstring UtcText(DateTime value) {
         return Native(value.ToUniversalTime().ToString(L"yyyy-MM-ddTHH:mm:ss.fffZ",
             System::Globalization::CultureInfo::InvariantCulture));
@@ -720,7 +730,15 @@ private:
                     todayRow->SubItems->Add(schedule);
                     todayRow->SubItems->Add(String::Format(L"{0} дн.",
                         services_->currentStreak(record.schedule, completions, day)));
+                    todayRow->SubItems->Add(WeekText(week));
                     todayRow->BackColor = todayList->Items->Count % 2 == 0 ? Color::White : Color::FromArgb(249, 249, 253);
+                    if (!completed) {
+                        if (boldRowFont == nullptr) boldRowFont = gcnew Drawing::Font(todayList->Font, FontStyle::Bold);
+                        todayRow->Font = boldRowFont;
+                        todayRow->ForeColor = Color::FromArgb(194, 65, 12);
+                    } else {
+                        todayRow->ForeColor = Color::FromArgb(22, 101, 52);
+                    }
                     todayList->Items->Add(todayRow);
                 }
             }
@@ -730,9 +748,12 @@ private:
             statsEmpty->Visible = statsList->Items->Count == 0;
             dayTitle->Text = showingToday ? L"Запланировано сегодня" :
                 String::Format(L"Запланировано на {0:dd.MM.yyyy}", selectedDate);
+            const int dayPercent = dueCount > 0 ? static_cast<int>(100.0 * doneCount / dueCount + 0.5) : 0;
             todayCount->Text = showingToday ?
-                String::Format(L"Сегодня: {0} из {1}", doneCount, dueCount) :
-                String::Format(L"{0:dd.MM.yyyy}: {1} из {2}", selectedDate, doneCount, dueCount);
+                String::Format(L"Выполнено {0} из {1} · {2}%", doneCount, dueCount, dayPercent) :
+                String::Format(L"{0:dd.MM.yyyy}: {1} из {2} · {3}%", selectedDate, doneCount, dueCount, dayPercent);
+            todayCount->ForeColor = (dueCount > 0 && doneCount == dueCount) ?
+                Color::FromArgb(22, 101, 52) : Color::FromArgb(194, 65, 12);
             if (statsList->Items->Count > 0) {
                 ListViewItem^ selected = statsList->Items[0];
                 for each (ListViewItem ^ row in statsList->Items) {

@@ -33,6 +33,33 @@ Release хранит базу в `%LOCALAPPDATA%\HabitTracker\habits.db`. Debug 
 
 - [Руководство пользователя](docs/USER_GUIDE.md)
 - [Архитектура и данные](docs/ARCHITECTURE.md)
-- [Соответствие ТЗ](docs/TRACEABILITY.md)
+- [Vision & Scope](docs/VISION_AND_SCOPE.md)
+- [Требования](docs/REQUIREMENTS.md)
+- [План тестирования](docs/TEST_PLAN.md)
 - [Отчёт о проверках](docs/TEST_REPORT.md)
+- [Соответствие ТЗ](docs/TRACEABILITY.md)
+- [Отчёт по спринтам и Definition of Done](docs/SPRINT_REPORT.md)
+- [История версий](docs/CHANGELOG.md)
 - [Состояние и ограничения](docs/STATUS.md)
+
+## Скриншоты
+
+| Экран | Изображение |
+|---|---|
+| Сегодня: выполнено, процент и недельная сводка | ![Сегодня](docs/screenshots/06-today-status.png) |
+| Все привычки | ![Все привычки](docs/screenshots/02-all-habits.png) |
+| Статистика: серии, неделя, месяц, график | ![Статистика](docs/screenshots/03-stats.png) |
+| Карточка привычки: полная история по дням | ![Карточка](docs/screenshots/07-habit-card.png) |
+
+## Проверки
+
+```text
+run-tests.cmd Release
+PASS: 26 domain checks
+PASS: SQLite habits, completions, editing and undoable deletion
+All current checks passed.
+```
+
+Тест-план содержит 68 кейсов; фактически пройдено 36, остальные отмечены как не выполненные
+или не проверявшиеся — подробности в [TEST_PLAN.md](docs/TEST_PLAN.md) и [TEST_REPORT.md](docs/TEST_REPORT.md).
+

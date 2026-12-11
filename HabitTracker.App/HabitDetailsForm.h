@@ -56,6 +56,16 @@ public:
         String^ reminderText = !reminder || !reminder->enabled ? L"Выключено" :
             String::Format(L"{0:D2}:{1:D2}, отложить на {2} мин.",
                 reminder->hour, reminder->minute, reminder->snoozeMinutes);
+        int dueTotal = 0;
+        int doneTotal = 0;
+        int missedTotal = 0;
+        for (auto day = today; day >= habit.schedule.start; --day) {
+            if (!habit::isDue(habit.schedule, day)) continue;
+            ++dueTotal;
+            if (completions.count(day) != 0) ++doneTotal;
+            else if (day < today) ++missedTotal;
+        }
+        const int percentAll = dueTotal > 0 ? static_cast<int>(100.0 * doneTotal / dueTotal + 0.5) : 0;
         auto info = gcnew Label();
         info->Text = String::Format(
             L"Описание: {0}\r\nРасписание: {1}\r\nДата начала: {2:D2}.{3:D2}.{4:D4}\r\n"
@@ -65,6 +75,9 @@ public:
             habit::currentStreak(habit.schedule, completions, today),
             habit::bestStreak(habit.schedule, completions, today),
             gcnew String(habit.color.c_str()));
+        info->Text += String::Format(
+            L"\r\nЗа всё время: выполнено {0} из {1} ({2}%), пропусков: {3}",
+            doneTotal, dueTotal, percentAll, missedTotal);
         info->Dock = DockStyle::Fill;
         info->AutoSize = true;
         info->Margin = System::Windows::Forms::Padding(0, 0, 0, 14);
@@ -74,17 +87,23 @@ public:
         history->View = View::Details;
         history->FullRowSelect = true;
         history->BorderStyle = BorderStyle::None;
-        history->Columns->Add(L"Дата", 125);
+        history->Columns->Add(L"Дата", 110);
+        history->Columns->Add(L"День", 60);
         history->Columns->Add(L"Состояние", 260);
-        for (auto day = today; day >= today - 29 && day >= habit.schedule.start; --day) {
+        array<String^>^ weekdays = {L"Пн", L"Вт", L"Ср", L"Чт", L"Пт", L"Сб", L"Вс"};
+        // История за всё время существования привычки: от даты старта до сегодня.
+        for (auto day = today; day >= habit.schedule.start; --day) {
             const auto date = habit::fromDayNumber(day);
             const bool due = habit::isDue(habit.schedule, day);
             const bool done = completions.count(day) != 0;
             auto row = gcnew ListViewItem(String::Format(L"{0:D2}.{1:D2}.{2:D4}",
                 date.day, date.month, date.year));
+            row->SubItems->Add(weekdays[habit::isoWeekday(day) - 1]);
             row->SubItems->Add(done ? (due ? L"Выполнено" : L"Вне расписания") :
                 (due ? (day == today ? L"Ожидается сегодня" : L"Пропущено") : L"Не планировалось"));
             row->BackColor = history->Items->Count % 2 == 0 ? Color::White : Color::FromArgb(249, 249, 253);
+            if (done) row->ForeColor = Color::FromArgb(22, 101, 52);
+            else if (due && day < today) row->ForeColor = Color::FromArgb(153, 27, 27);
             history->Items->Add(row);
         }
         body->Controls->Add(history, 0, 2);
