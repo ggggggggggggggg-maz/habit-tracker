@@ -65,6 +65,8 @@ public:
     std::vector<PendingDelete> listPendingDeletes() const;
     SettingsRecord getSettings() const;
     void saveSettings(const SettingsRecord& settings);
+    std::wstring getSettingValue(const std::wstring& key, const std::wstring& fallback) const;
+    void setSettingValue(const std::wstring& key, const std::wstring& value);
     std::optional<ReminderRecord> getReminder(const std::wstring& habitId) const;
     std::vector<ReminderRecord> listReminders() const;
     void saveReminder(const ReminderRecord& reminder);

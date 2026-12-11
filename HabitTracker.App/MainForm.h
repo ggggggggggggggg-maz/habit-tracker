@@ -4,6 +4,7 @@
 #include "HabitDetailsForm.h"
 #include "ApplicationServices.h"
 #include "HistoryChart.h"
+#include "TutorialForm.h"
 #include "../HabitTracker.Data/HabitRepository.h"
 #include "../HabitTracker.Domain/Date.h"
 #include "../HabitTracker.Domain/Schedule.h"
@@ -106,6 +107,7 @@ public:
         deleteTimer = gcnew System::Windows::Forms::Timer();
         deleteTimer->Interval = 500;
         deleteTimer->Tick += gcnew EventHandler(this, &MainForm::OnDeleteTimer);
+        Shown += gcnew EventHandler(this, &MainForm::OnFirstShown);
         RefreshData();
     }
 
@@ -275,6 +277,13 @@ private:
         create->Height = 32;
         create->Click += gcnew EventHandler(this, &MainForm::OnAdd);
         actions->Controls->Add(create);
+        auto hint = gcnew Label();
+        hint->Text = L"двойной щелчок по строке — отметить или снять";
+        hint->AutoSize = true;
+        hint->ForeColor = Color::FromArgb(120, 130, 145);
+        hint->Font = gcnew Drawing::Font(L"Segoe UI", 9, FontStyle::Italic);
+        hint->Margin = System::Windows::Forms::Padding(6, 11, 0, 0);
+        actions->Controls->Add(hint);
         layout->Controls->Add(actions, 0, 1);
         todayList = MakeList();
         todayList->Columns->Add(L"Привычка", 240);
@@ -282,6 +291,8 @@ private:
         todayList->Columns->Add(L"Расписание", 200);
         todayList->Columns->Add(L"Серия", 90);
         todayList->Columns->Add(L"Неделя", 140);
+        todayList->DoubleClick += gcnew EventHandler(this, &MainForm::OnTodayDoubleClick);
+        todayList->KeyDown += gcnew KeyEventHandler(this, &MainForm::OnTodayKeyDown);
         auto listHost = gcnew Panel();
         listHost->Dock = DockStyle::Fill;
         listHost->Controls->Add(todayList);
@@ -494,7 +505,18 @@ private:
         save->Width = 190;
         save->Height = 34;
         save->Click += gcnew EventHandler(this, &MainForm::OnSaveSettings);
-        fields->Controls->Add(save, 1, 3);
+        auto settingsRow = gcnew FlowLayoutPanel();
+        settingsRow->Dock = DockStyle::Fill;
+        settingsRow->FlowDirection = FlowDirection::LeftToRight;
+        settingsRow->Controls->Add(save);
+        auto tutorial = gcnew Button();
+        tutorial->Text = L"Пройти обучение";
+        tutorial->Width = 160;
+        tutorial->Height = 34;
+        tutorial->Margin = System::Windows::Forms::Padding(10, 3, 0, 0);
+        tutorial->Click += gcnew EventHandler(this, &MainForm::OnShowTutorial);
+        settingsRow->Controls->Add(tutorial);
+        fields->Controls->Add(settingsRow, 1, 3);
         auto privacy = gcnew Label();
         privacy->Text = L"Данные хранятся на этом компьютере в %LOCALAPPDATA%\\HabitTracker\\habits.db. "
                         L"База не зашифрована; доступ к ней ограничивается правами пользователя Windows. "
@@ -872,6 +894,47 @@ private:
 
     void OnMark(Object^, EventArgs^) { SetSelectedCompleted(true); }
     void OnUnmark(Object^, EventArgs^) { SetSelectedCompleted(false); }
+
+    // Двойной щелчок по строке переключает отметку за выбранную дату.
+    void OnTodayDoubleClick(Object^, EventArgs^) {
+        if (todayList->SelectedItems->Count == 0) return;
+        auto row = todayList->SelectedItems[0];
+        const bool completed = row->SubItems->Count > 1 && row->SubItems[1]->Text == L"Выполнено";
+        SetSelectedCompleted(!completed);
+    }
+
+    // Пробел делает то же самое — привычкой можно управлять без мыши.
+    void OnTodayKeyDown(Object^, KeyEventArgs^ e) {
+        if (e->KeyCode != Keys::Space) return;
+        e->Handled = true;
+        e->SuppressKeyPress = true;
+        OnTodayDoubleClick(nullptr, EventArgs::Empty);
+    }
+
+    void OnShowTutorial(Object^, EventArgs^) {
+        auto tutorial = gcnew TutorialForm();
+        tutorial->ShowDialog(this);
+    }
+
+    // При первом запуске предлагаем короткое обучение; отметку храним в настройках.
+    void OnFirstShown(Object^, EventArgs^) {
+        try {
+            if (services_->getSetting(L"onboarding_done", L"0") == L"1") return;
+        } catch (const std::exception&) {
+            return;
+        }
+        auto welcome = gcnew WelcomeForm();
+        const auto answer = welcome->ShowDialog(this);
+        if (answer == System::Windows::Forms::DialogResult::Yes) {
+            auto tutorial = gcnew TutorialForm();
+            tutorial->ShowDialog(this);
+        }
+        try {
+            services_->setSetting(L"onboarding_done", L"1");
+        } catch (const std::exception&) {
+            // Если настройку сохранить не удалось, при следующем запуске спросим снова.
+        }
+    }
 
     void SetSelectedCompleted(bool completed) {
         if (todayList->SelectedItems->Count == 0) {

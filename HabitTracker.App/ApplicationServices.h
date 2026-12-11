@@ -12,6 +12,12 @@ public:
 
     SettingsRecord getSettings() const { return repository_.getSettings(); }
     void saveSettings(const SettingsRecord& value) { repository_.saveSettings(value); }
+    std::wstring getSetting(const std::wstring& key, const std::wstring& fallback) const {
+        return repository_.getSettingValue(key, fallback);
+    }
+    void setSetting(const std::wstring& key, const std::wstring& value) {
+        repository_.setSettingValue(key, value);
+    }
     std::vector<HabitRecord> listAll() const { return repository_.listAll(); }
     void add(const HabitRecord& value) { repository_.add(value); }
     void update(const HabitRecord& value) { repository_.update(value); }

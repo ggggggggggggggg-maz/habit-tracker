@@ -493,8 +493,28 @@ void HabitRepository::saveSettings(const SettingsRecord& settings) {
     }
 }
 
-std::optional<ReminderRecord> HabitRepository::getReminder(const std::wstring& habitId) const {
-    Statement statement(db_, "SELECT id,habit_id,local_time,enabled,snooze_minutes,"
+std::wstring HabitRepository::getSettingValue(const std::wstring& key,
+    const std::wstring& fallback) const {
+    Statement statement(db_, "SELECT value FROM settings WHERE key=?;");
+    bindText(statement.get(), 1, key);
+    const int status = sqlite3_step(statement.get());
+    if (status == SQLITE_DONE) return fallback;
+    if (status != SQLITE_ROW) throw std::runtime_error(sqlite3_errmsg(db_));
+    return columnText(statement.get(), 0);
+}
+
+void HabitRepository::setSettingValue(const std::wstring& key, const std::wstring& value) {
+    if (key.empty() || key.size() > 100 || value.size() > 500) {
+        throw std::invalid_argument("invalid setting");
+    }
+    Statement statement(db_, "INSERT INTO settings(key,value) VALUES(?,?) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value;");
+    bindText(statement.get(), 1, key);
+    bindText(statement.get(), 2, value);
+    if (sqlite3_step(statement.get()) != SQLITE_DONE) throw std::runtime_error(sqlite3_errmsg(db_));
+}
+
+std::optional<ReminderRecord> HabitRepository::getReminder(const std::wstring& habitId) const {    Statement statement(db_, "SELECT id,habit_id,local_time,enabled,snooze_minutes,"
         "snoozed_until_utc,last_fired_key FROM reminders WHERE habit_id=?;");
     bindText(statement.get(), 1, habitId);
     const int status = sqlite3_step(statement.get());
