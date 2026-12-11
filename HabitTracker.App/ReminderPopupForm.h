@@ -1,4 +1,6 @@
-#pragma once
+﻿#pragma once
+
+#include "Theme.h"
 
 using namespace System;
 using namespace System::Drawing;
@@ -87,3 +89,4 @@ private:
 };
 
 } // namespace HabitTrackerApp
+

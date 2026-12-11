@@ -1,9 +1,12 @@
-#pragma once
+﻿#pragma once
 
 #include "HabitEditForm.h"
 #include "HabitDetailsForm.h"
 #include "ApplicationServices.h"
 #include "HistoryChart.h"
+#include "Theme.h"
+#include "DarkDateField.h"
+#include "ThemeToggle.h"
 #include "TutorialForm.h"
 #include "../HabitTracker.Data/HabitRepository.h"
 #include "../HabitTracker.Domain/Date.h"
@@ -41,8 +44,17 @@ private:
     Label^ helpButton;
     ToolTip^ helpTip;
     CheckBox^ trayBox;
+    ThemeToggle^ themeToggle;
+    CheckBox^ systemThemeBox;
+    TabControl^ tabs;
+    Panel^ tabHost;
+    FlowLayoutPanel^ tabBarPanel;
+    array<Button^>^ tabButtons;
+    int dragFromIndex = -1;
+    bool hasPendingUndo = false;
+    DateTime undoDeadline = DateTime::MinValue;
     Label^ dayTitle;
-    DateTimePicker^ dayPicker;
+    DarkDateField^ dayPicker;
     ComboBox^ timezoneBox;
     ComboBox^ pastDaysBox;
     CheckBox^ autostartBox;
@@ -55,6 +67,8 @@ private:
 public:
     explicit MainForm(habit::HabitRepository* repository)
         : services_(new habit::ApplicationServices(*repository)) {
+        String^ themeSetting = Managed(services_->getSetting(L"theme", L"system"));
+        Theme::Dark = themeSetting == L"dark" || (themeSetting == L"system" && Theme::SystemPrefersDark());
         auto settings = services_->getSettings();
         if (settings.timeZoneId.empty()) {
             settings.timeZoneId = Native(TimeZoneInfo::Local->Id);
@@ -123,18 +137,59 @@ public:
 
         outer->Controls->Add(heading, 0, 0);
 
-        auto tabs = gcnew TabControl();
-        tabs->Dock = DockStyle::Fill;
+        // Своя полоса вкладок: системный TabControl в тёмной теме оставляет светлую полосу справа.
+        outer->RowCount = 3;
+        outer->RowStyles->Insert(1, gcnew RowStyle(SizeType::Absolute, 46));
+        tabBarPanel = gcnew FlowLayoutPanel();
+        auto tabBar = tabBarPanel;
+        tabBar->Dock = DockStyle::Fill;
+        tabBar->BackColor = Theme::Dark ? Theme::Page() : Color::FromArgb(240, 240, 240);
+        tabBar->Padding = System::Windows::Forms::Padding(8, 6, 8, 0);
+        tabBar->WrapContents = false;
+        outer->Controls->Add(tabBar, 0, 1);
+
+        tabs = gcnew TabControl();
         tabs->Font = gcnew Drawing::Font(L"Segoe UI", 10);
-        tabs->DrawMode = TabDrawMode::OwnerDrawFixed;
         tabs->SizeMode = TabSizeMode::Fixed;
         tabs->ItemSize = Drawing::Size(150, 42);
-        tabs->DrawItem += gcnew DrawItemEventHandler(this, &MainForm::OnDrawTab);
         BuildTodayPage(tabs);
         BuildAllPage(tabs);
         BuildStatsPage(tabs);
         BuildSettingsPage(tabs);
-        outer->Controls->Add(tabs, 0, 1);
+
+        tabHost = gcnew Panel();
+        tabHost->Dock = DockStyle::Fill;
+        tabHost->BackColor = Theme::Dark ? Theme::Page() : Color::FromArgb(243, 244, 250);
+        tabs->Dock = DockStyle::None;
+        tabs->Location = Drawing::Point(0, -46);
+        tabs->Size = Drawing::Size(800, 600);
+        tabs->Anchor = AnchorStyles::Top | AnchorStyles::Left | AnchorStyles::Right | AnchorStyles::Bottom;
+        tabHost->Controls->Add(tabs);
+        outer->Controls->Add(tabHost, 0, 2);
+
+        array<String^>^ tabTitles = {L"Сегодня", L"Все привычки", L"Статистика", L"Настройки"};
+        tabButtons = gcnew array<Button^>(tabTitles->Length);
+        for (int index = 0; index < tabTitles->Length; ++index) {
+            auto tabButton = gcnew Button();
+            tabButton->Text = tabTitles[index];
+            tabButton->Width = 150;
+            tabButton->Height = 34;
+            tabButton->Font = gcnew Drawing::Font(L"Segoe UI", 10);
+            tabButton->FlatStyle = FlatStyle::Flat;
+            tabButton->UseVisualStyleBackColor = false;
+            tabButton->FlatAppearance->BorderSize = 1;
+            tabButton->FlatAppearance->BorderColor = Theme::Dark ? Theme::HeaderAccent() : Color::FromArgb(214, 216, 232);
+            tabButton->Cursor = Cursors::Hand;
+            tabButton->Margin = System::Windows::Forms::Padding(0, 0, 6, 0);
+            tabButton->Tag = index;
+            tabButton->Click += gcnew EventHandler(this, &MainForm::OnTabButtonClick);
+            tabBar->Controls->Add(tabButton);
+            tabButtons[index] = tabButton;
+        }
+        tabs->SelectedIndexChanged += gcnew EventHandler(this, &MainForm::OnTabChanged);
+        tabHost->Resize += gcnew EventHandler(this, &MainForm::OnTabHostResize);
+        SelectTab(0);
+
         todayList->ClientSizeChanged += gcnew EventHandler(this, &MainForm::OnListResized);
         allList->ClientSizeChanged += gcnew EventHandler(this, &MainForm::OnListResized);
         statsList->ClientSizeChanged += gcnew EventHandler(this, &MainForm::OnListResized);
@@ -146,13 +201,14 @@ public:
         deleteTimer->Tick += gcnew EventHandler(this, &MainForm::OnDeleteTimer);
         Shown += gcnew EventHandler(this, &MainForm::OnFirstShown);
         Resize += gcnew EventHandler(this, &MainForm::OnFormResize);
+        Theme::Apply(this);
         RefreshData();
     }
 
     // Колонки списков подстраиваются под ширину окна, чтобы не появлялась горизонтальная прокрутка.
     void AdjustColumns(ListView^ list, array<int>^ weights) {
         if (list == nullptr || list->Columns->Count == 0 || weights == nullptr) return;
-        const int available = list->ClientSize.Width - 20;
+        const int available = list->ClientSize.Width - 8;
         if (available < 200) return;
         int total = 0;
         for each (int weight in weights) total += weight;
@@ -210,6 +266,48 @@ public:
         OnHeaderResize(nullptr, EventArgs::Empty);
     }
 
+    // Переключение темы без перезапуска: страницы пересоздаются, чтобы фон и контролы получили новые цвета.
+    void ApplyThemeNow(bool dark) {
+        Theme::Dark = dark;
+        RebuildPages();
+        if (tabBarPanel != nullptr) tabBarPanel->BackColor = dark ? Theme::Page() : Color::FromArgb(240, 240, 240);
+        if (tabHost != nullptr) tabHost->BackColor = dark ? Theme::Page() : Color::FromArgb(243, 244, 250);
+        if (tabs != nullptr) tabs->BackColor = dark ? Theme::Page() : Color::White;
+        if (themeToggle != nullptr) themeToggle->Invalidate();
+        if (dayPicker != nullptr) dayPicker->RefreshTheme();
+        UpdateTabStyles(tabs == nullptr ? 0 : tabs->SelectedIndex);
+        RefreshData();
+        Invalidate(true);
+    }
+
+    // Пересоздание вкладок: старые страницы убираем, новые строим уже под текущую тему.
+    void RebuildPages() {
+        if (tabs == nullptr) return;
+        const int selected = tabs->SelectedIndex;
+        for each (TabPage ^ page in tabs->TabPages) delete page;
+        tabs->TabPages->Clear();
+        BuildTodayPage(tabs);
+        BuildAllPage(tabs);
+        BuildStatsPage(tabs);
+        BuildSettingsPage(tabs);
+        todayList->ClientSizeChanged += gcnew EventHandler(this, &MainForm::OnListResized);
+        allList->ClientSizeChanged += gcnew EventHandler(this, &MainForm::OnListResized);
+        statsList->ClientSizeChanged += gcnew EventHandler(this, &MainForm::OnListResized);
+        if (historyList != nullptr) historyList->ClientSizeChanged += gcnew EventHandler(this, &MainForm::OnListResized);
+        Theme::Apply(this);
+        AdjustAllColumns();
+        AdjustStatsRows();
+        SelectTab(Math::Max(0, selected));
+    }
+
+    void OnLayoutSettled(Object^ sender, EventArgs^) {
+        auto timer = safe_cast<System::Windows::Forms::Timer^>(sender);
+        timer->Stop();
+        delete timer;
+        AdjustAllColumns();
+        AdjustStatsRows();
+    }
+
     void RefreshVisibleData() {
         SyncDayPicker();
         RefreshData();
@@ -253,6 +351,10 @@ private:
         list->BorderStyle = BorderStyle::None;
         list->BackColor = Color::White;
         list->Font = gcnew Drawing::Font(L"Segoe UI", 10);
+        // Пустая картинка задаёт минимальную высоту строки, чтобы текст не липнул к краям.
+        auto rowHeight = gcnew ImageList();
+        rowHeight->ImageSize = Drawing::Size(1, 22);
+        list->SmallImageList = rowHeight;
         return list;
     }
 
@@ -293,8 +395,8 @@ private:
         auto tabs = safe_cast<TabControl^>(sender);
         auto rect = tabs->GetTabRect(args->Index);
         const bool selected = args->Index == tabs->SelectedIndex;
-        auto back = selected ? Color::White : Color::FromArgb(233, 232, 247);
-        auto ink = selected ? Color::FromArgb(67, 56, 202) : Color::FromArgb(81, 82, 105);
+        auto back = selected ? Theme::Surface() : Theme::Map(Color::FromArgb(233, 232, 247));
+        auto ink = selected ? Theme::AccentInk() : Theme::Muted();
         auto brush = gcnew SolidBrush(back);
         args->Graphics->FillRectangle(brush, rect);
         delete brush;
@@ -357,9 +459,9 @@ private:
         dateLabel->AutoSize = true;
         dateLabel->Margin = System::Windows::Forms::Padding(0, 9, 3, 0);
         actions->Controls->Add(dateLabel);
-        dayPicker = gcnew DateTimePicker();
-        dayPicker->Format = DateTimePickerFormat::Short;
+        dayPicker = gcnew DarkDateField();
         dayPicker->Width = 125;
+        dayPicker->Height = 26;
         auto localToday = CurrentLocalDate();
         dayPicker->Value = localToday;
         dayPicker->MinDate = localToday.AddDays(-services_->getSettings().pastEditDays);
@@ -476,6 +578,8 @@ private:
         allList->Columns->Add(L"Состояние", 130);
         allList->Columns->Add(L"Дата начала", 120);
         allList->DoubleClick += gcnew EventHandler(this, &MainForm::OnDetails);
+        allList->MouseDown += gcnew MouseEventHandler(this, &MainForm::OnAllListMouseDown);
+        allList->MouseUp += gcnew MouseEventHandler(this, &MainForm::OnAllListMouseUp);
         auto listHost = gcnew Panel();
         listHost->Dock = DockStyle::Fill;
         listHost->Controls->Add(allList);
@@ -616,10 +720,25 @@ private:
         trayBox->Checked = services_->getSetting(L"close_to_tray", L"0") == L"1";
         trayBox->AutoSize = true;
         trayBox->Margin = System::Windows::Forms::Padding(28, 0, 0, 0);
+        themeToggle = gcnew ThemeToggle();
+        themeToggle->Checked = Theme::Dark;
+        themeToggle->Margin = System::Windows::Forms::Padding(28, 4, 6, 0);
+        auto themeCaption = gcnew Label();
+        themeCaption->Text = L"Тёмная тема";
+        themeCaption->AutoSize = true;
+        themeCaption->Margin = System::Windows::Forms::Padding(0, 6, 0, 0);
+        systemThemeBox = gcnew CheckBox();
+        systemThemeBox->Text = L"Как в системе";
+        systemThemeBox->Checked = services_->getSetting(L"theme", L"system") == L"system";
+        systemThemeBox->AutoSize = true;
+        systemThemeBox->Margin = System::Windows::Forms::Padding(14, 4, 0, 0);
         auto behaviorRow = gcnew FlowLayoutPanel();
         behaviorRow->Dock = DockStyle::Fill;
         behaviorRow->Controls->Add(autostartBox);
         behaviorRow->Controls->Add(trayBox);
+        behaviorRow->Controls->Add(themeToggle);
+        behaviorRow->Controls->Add(themeCaption);
+        behaviorRow->Controls->Add(systemThemeBox);
         fields->Controls->Add(behaviorRow, 1, 2);
         auto save = gcnew Button();
         save->Text = L"Сохранить настройки";
@@ -639,9 +758,8 @@ private:
         settingsRow->Controls->Add(tutorial);
         fields->Controls->Add(settingsRow, 1, 3);
         auto privacy = gcnew Label();
-        privacy->Text = L"Данные хранятся на этом компьютере в %LOCALAPPDATA%\\HabitTracker\\habits.db. "
-                        L"База не зашифрована; доступ к ней ограничивается правами пользователя Windows. "
-                        L"Крестик завершает приложение; работа в трее включается переключателем выше.";
+        privacy->Text = L"База: %LOCALAPPDATA%\\HabitTracker\\habits.db, без шифрования. " + Environment::NewLine +
+                        L"Крестик завершает приложение, работа в трее — переключателем выше.";
         privacy->Dock = DockStyle::Fill;
         privacy->AutoSize = false;
         fields->Controls->Add(privacy, 0, 4);
@@ -794,8 +912,18 @@ private:
             settings.startAtLogin = autostartBox->Checked;
             services_->saveSettings(settings);
             services_->setSetting(L"close_to_tray", trayBox->Checked ? L"1" : L"0");
+            const bool systemTheme = systemThemeBox->Checked;
+            const bool wanted = systemTheme ? Theme::SystemPrefersDark() : themeToggle->Checked;
+            const bool themeChanged = wanted != Theme::Dark;
+            services_->setSetting(L"theme", systemTheme ? L"system" : (themeToggle->Checked ? L"dark" : L"light"));
             SyncDayPicker();
             RefreshData();
+            if (themeChanged) {
+                // Пересоздание контролов давало артефакты, поэтому применяем тему автоматическим перезапуском.
+                services_->setSetting(L"theme", wanted ? L"dark" : L"light");
+                Application::Restart();
+                return;
+            }
         } catch (const std::exception&) {
             MessageBox::Show(this, L"Не удалось сохранить настройки.", L"Ошибка",
                 MessageBoxButtons::OK, MessageBoxIcon::Error);
@@ -810,20 +938,17 @@ private:
             services_->purgeExpiredDeletes(UtcText(DateTime::UtcNow));
             const auto pending = services_->listPendingDeletes();
             deleteButton->Enabled = pending.empty();
-            undoButton->Enabled = !pending.empty();
-            deleteTimer->Enabled = !pending.empty();
-            if (pending.empty()) {
-                undoButton->Text = L"Отменить удаление";
-                undoButton->Tag = nullptr;
-            } else {
+            hasPendingUndo = !pending.empty();
+            if (hasPendingUndo) {
                 undoButton->Tag = Managed(pending.front().id);
-                const auto deadline = DateTime::Parse(Managed(pending.front().untilUtc),
+                undoDeadline = DateTime::Parse(Managed(pending.front().untilUtc),
                     System::Globalization::CultureInfo::InvariantCulture,
                     System::Globalization::DateTimeStyles::RoundtripKind);
-                const int seconds = Math::Max(0, static_cast<int>(
-                    Math::Ceiling((deadline - DateTime::UtcNow).TotalSeconds)));
-                undoButton->Text = String::Format(L"Отменить ({0} с)", seconds);
+            } else {
+                undoButton->Tag = nullptr;
             }
+            deleteTimer->Enabled = hasPendingUndo;
+            UpdateUndoCountdown();
             todayList->Items->Clear();
             allList->Items->Clear();
             String^ selectedStatsId = statsList->SelectedItems->Count > 0 ?
@@ -849,7 +974,7 @@ private:
                 allRow->SubItems->Add(schedule);
                 allRow->SubItems->Add(record.active ? L"Активна" : L"Отключена");
                 allRow->SubItems->Add(startText);
-                allRow->BackColor = allList->Items->Count % 2 == 0 ? Color::White : Color::FromArgb(249, 249, 253);
+                allRow->BackColor = allList->Items->Count % 2 == 0 ? Theme::Surface() : Theme::SurfaceAlt();
                 allList->Items->Add(allRow);
                 const auto completions = services_->listCompletions(record.id);
                 const auto week = services_->summarize(record.schedule, completions, day - 6, day, day);
@@ -862,7 +987,7 @@ private:
                 statsRow->SubItems->Add(Convert::ToString(services_->bestStreak(record.schedule, completions, day)));
                 statsRow->SubItems->Add(SummaryText(week));
                 statsRow->SubItems->Add(SummaryText(month));
-                statsRow->BackColor = statsList->Items->Count % 2 == 0 ? Color::White : Color::FromArgb(249, 249, 253);
+                statsRow->BackColor = statsList->Items->Count % 2 == 0 ? Theme::Surface() : Theme::SurfaceAlt();
                 statsList->Items->Add(statsRow);
                 if (record.active && services_->isDue(record.schedule, selectedDay)) {
                     ++dueCount;
@@ -875,13 +1000,13 @@ private:
                     todayRow->SubItems->Add(String::Format(L"{0} дн.",
                         services_->currentStreak(record.schedule, completions, day)));
                     todayRow->SubItems->Add(WeekText(week));
-                    todayRow->BackColor = todayList->Items->Count % 2 == 0 ? Color::White : Color::FromArgb(249, 249, 253);
+                    todayRow->BackColor = todayList->Items->Count % 2 == 0 ? Theme::Surface() : Theme::SurfaceAlt();
                     if (!completed) {
                         if (boldRowFont == nullptr) boldRowFont = gcnew Drawing::Font(todayList->Font, FontStyle::Bold);
                         todayRow->Font = boldRowFont;
-                        todayRow->ForeColor = Color::FromArgb(194, 65, 12);
+                        todayRow->ForeColor = Theme::Warn();
                     } else {
-                        todayRow->ForeColor = Color::FromArgb(22, 101, 52);
+                        todayRow->ForeColor = Theme::OK();
                     }
                     todayList->Items->Add(todayRow);
                 }
@@ -896,8 +1021,7 @@ private:
             todayCount->Text = showingToday ?
                 String::Format(L"Выполнено {0} из {1} · {2}%", doneCount, dueCount, dayPercent) :
                 String::Format(L"{0:dd.MM.yyyy}: {1} из {2} · {3}%", selectedDate, doneCount, dueCount, dayPercent);
-            todayCount->ForeColor = (dueCount > 0 && doneCount == dueCount) ?
-                Color::FromArgb(22, 101, 52) : Color::FromArgb(194, 65, 12);
+            todayCount->ForeColor = (dueCount > 0 && doneCount == dueCount) ? Theme::OK() : Theme::Warn();
             if (statsList->Items->Count > 0) {
                 ListViewItem^ selected = statsList->Items[0];
                 for each (ListViewItem ^ row in statsList->Items) {
@@ -919,6 +1043,7 @@ private:
 
     void OnAdd(Object^, EventArgs^) {
         auto dialog = gcnew HabitEditForm();
+        Theme::Apply(dialog);
         dialog->SetDefaultStartDate(CurrentLocalDate());
         if (dialog->ShowDialog(this) == System::Windows::Forms::DialogResult::OK) {
             habit::HabitRecord record;
@@ -969,6 +1094,7 @@ private:
             for (auto record : services_->listAll()) {
                 if (record.id != id) continue;
                 auto dialog = gcnew HabitEditForm();
+        Theme::Apply(dialog);
                 dialog->LoadHabit(record);
                 const auto existingReminder = services_->getReminder(id);
                 if (existingReminder) dialog->LoadReminder(*existingReminder);
@@ -1002,6 +1128,7 @@ private:
                 if (record.id != id) continue;
                 auto details = gcnew HabitDetailsForm(record, services_->getReminder(id),
                     services_->listCompletions(id), today);
+        Theme::Apply(details);
                 auto action = details->ShowDialog(this);
                 delete details;
                 if (action == System::Windows::Forms::DialogResult::Yes) OnEdit(nullptr, EventArgs::Empty);
@@ -1041,11 +1168,55 @@ private:
             return;
         }
         tutorialWindow = gcnew TutorialForm();
+        Theme::Apply(tutorialWindow);
         tutorialWindow->Owner = this;
+        tutorialWindow->StepChanged += gcnew Action<int>(this, &MainForm::OnTutorialStep);
         tutorialWindow->FormClosed += gcnew FormClosedEventHandler(this, &MainForm::OnTutorialClosed);
         PositionTutorial();
         tutorialWindow->Show();
         tutorialWindow->Activate();
+        OnTutorialStep(tutorialWindow->CurrentStep);
+    }
+
+    void OnTabButtonClick(Object^ sender, EventArgs^) {
+        auto button = safe_cast<Button^>(sender);
+        if (button->Tag != nullptr) SelectTab(safe_cast<int>(button->Tag));
+    }
+
+    void OnTabHostResize(Object^, EventArgs^) {
+        if (tabs == nullptr || tabHost == nullptr) return;
+        tabs->Bounds = Rectangle(0, -46, tabHost->Width + 8, tabHost->Height + 46);
+    }
+
+    void SelectTab(int index) {
+        if (tabs == nullptr) return;
+        if (index < 0 || index >= tabs->TabCount) return;
+        tabs->SelectedIndex = index;
+        UpdateTabStyles(index);
+    }
+
+    void OnTabChanged(Object^, EventArgs^) {
+        UpdateTabStyles(tabs->SelectedIndex);
+    }
+
+    void UpdateTabStyles(int selected) {
+        if (tabButtons == nullptr) return;
+        for (int index = 0; index < tabButtons->Length; ++index) {
+            auto button = tabButtons[index];
+            if (button == nullptr) continue;
+            const bool active = index == selected;
+            button->BackColor = active ? (Theme::Dark ? Theme::Surface() : Color::White)
+                                       : (Theme::Dark ? Theme::Page() : Color::FromArgb(240, 240, 240));
+            button->ForeColor = active ? Theme::AccentInk() : Theme::Muted();
+            button->Font = gcnew Drawing::Font(L"Segoe UI", 10, active ? FontStyle::Bold : FontStyle::Regular);
+        }
+    }
+
+    // Шаг обучения открывает свою вкладку: 1 — «Сегодня», 2 — «Статистика», 3 — «Все привычки», 4 — «Настройки».
+    void OnTutorialStep(int step) {
+        if (tabs == nullptr) return;
+        array<int>^ mapping = gcnew array<int>{0, 2, 1, 3};
+        if (step >= 0 && step < mapping->Length) SelectTab(mapping[step]);
     }
 
     void OnTutorialClosed(Object^, FormClosedEventArgs^) {
@@ -1095,6 +1266,7 @@ private:
             return;
         }
         auto welcome = gcnew WelcomeForm();
+        Theme::Apply(welcome);
         const auto answer = welcome->ShowDialog(this);
         delete welcome;
         if (answer == System::Windows::Forms::DialogResult::Yes) {
@@ -1165,7 +1337,61 @@ private:
         }
     }
 
-    void OnDeleteTimer(Object^, EventArgs^) { RefreshData(); }
+    void OnDeleteTimer(Object^, EventArgs^) {
+        UpdateUndoCountdown();
+        if (hasPendingUndo && (undoDeadline - DateTime::UtcNow).TotalSeconds <= 0) {
+            hasPendingUndo = false;
+            RefreshData();
+        }
+    }
+
+    // Счётчик отмены обновляет только кнопку, не перестраивая списки.
+    void UpdateUndoCountdown() {
+        if (undoButton == nullptr) return;
+        if (!hasPendingUndo) {
+            undoButton->Text = L"Отменить удаление";
+            undoButton->Enabled = false;
+            if (deleteTimer != nullptr) deleteTimer->Stop();
+            return;
+        }
+        const int seconds = Math::Max(0, static_cast<int>(
+            Math::Ceiling((undoDeadline - DateTime::UtcNow).TotalSeconds)));
+        undoButton->Enabled = seconds > 0;
+        undoButton->Text = seconds > 0 ? String::Format(L"Отменить ({0} с)", seconds) : L"Отменить удаление";
+    }
+
+    // Перетаскивание строк мышью меняет порядок привычек, как вкладок в браузере.
+    void OnAllListMouseDown(Object^, MouseEventArgs^ e) {
+        auto item = allList->GetItemAt(e->X, e->Y);
+        dragFromIndex = item == nullptr ? -1 : item->Index;
+    }
+
+    void OnAllListMouseUp(Object^, MouseEventArgs^ e) {
+        if (dragFromIndex < 0) return;
+        auto target = allList->GetItemAt(e->X, e->Y);
+        const int from = dragFromIndex;
+        dragFromIndex = -1;
+        if (target == nullptr || target->Index == from) return;
+        try {
+            const auto id = Native(safe_cast<String^>(allList->Items[from]->Tag));
+            const int direction = target->Index > from ? 1 : -1;
+            const int steps = Math::Abs(target->Index - from);
+            for (int step = 0; step < steps; ++step) {
+                if (!services_->move(id, direction)) break;
+            }
+            RefreshData();
+            for each (ListViewItem ^ row in allList->Items) {
+                if (Native(safe_cast<String^>(row->Tag)) == id) {
+                    row->Selected = true;
+                    row->EnsureVisible();
+                    break;
+                }
+            }
+        } catch (const std::exception&) {
+            MessageBox::Show(this, L"Не удалось изменить порядок привычек.", L"Ошибка",
+                MessageBoxButtons::OK, MessageBoxIcon::Error);
+        }
+    }
 
     void OnMoveUp(Object^, EventArgs^) { MoveSelected(-1); }
     void OnMoveDown(Object^, EventArgs^) { MoveSelected(1); }
@@ -1210,6 +1436,36 @@ private:
 };
 
 } // namespace HabitTrackerApp
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

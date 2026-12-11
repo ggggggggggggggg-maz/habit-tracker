@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "MainForm.h"
 #include "ReminderPopupForm.h"
@@ -180,6 +180,7 @@ private:
                 if (!show) continue;
                 auto popup = gcnew ReminderPopupForm(id, gcnew String(item.name.c_str()),
                     dateKey, reminder->snoozeMinutes, popups->Count);
+            Theme::Apply(popup);
                 popup->Completed += gcnew EventHandler(this, &HabitApplicationContext::OnPopupCompleted);
                 popup->Snoozed += gcnew EventHandler(this, &HabitApplicationContext::OnPopupSnoozed);
                 popups->Add(id, popup);
@@ -269,5 +270,6 @@ private:
 };
 
 } // namespace HabitTrackerApp
+
 
 

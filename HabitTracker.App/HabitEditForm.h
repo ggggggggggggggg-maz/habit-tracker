@@ -1,4 +1,6 @@
-#pragma once
+﻿#pragma once
+
+#include "Theme.h"
 
 #include "../HabitTracker.Data/HabitRepository.h"
 
@@ -21,6 +23,10 @@ private:
     CheckBox^ reminderEnabled;
     DateTimePicker^ reminderTime;
     ComboBox^ snoozeBox;
+    TableLayoutPanel^ layout;
+    Label^ weekdayLabel;
+    Label^ descriptionCounter;
+    Label^ intervalLabel;
 
 public:
     HabitEditForm() {
@@ -35,14 +41,17 @@ public:
         BackColor = Color::FromArgb(247, 248, 252);
         Font = gcnew Drawing::Font(L"Segoe UI", 10);
 
-        auto layout = gcnew TableLayoutPanel();
+        layout = gcnew TableLayoutPanel();
         layout->Dock = DockStyle::Fill;
         layout->Padding = System::Windows::Forms::Padding(18);
         layout->ColumnCount = 2;
         layout->ColumnStyles->Add(gcnew ColumnStyle(SizeType::Percent, 32));
         layout->ColumnStyles->Add(gcnew ColumnStyle(SizeType::Percent, 68));
         layout->RowCount = 11;
-        for (int i = 0; i < 7; ++i) layout->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, i == 3 ? 136.0f : 48.0f));
+        for (int i = 0; i < 7; ++i) {
+            const float rowHeight = i == 1 ? 120.0f : (i == 3 ? 136.0f : 48.0f);
+            layout->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, rowHeight));
+        }
         for (int i = 0; i < 3; ++i) layout->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 48));
         layout->RowStyles->Add(gcnew RowStyle(SizeType::Percent, 100));
         Controls->Add(layout);
@@ -53,8 +62,25 @@ public:
         AddRow(layout, 0, L"Название", nameBox);
 
         descriptionBox = gcnew TextBox();
+        descriptionBox->Multiline = true;
+        descriptionBox->ScrollBars = ScrollBars::Vertical;
+        descriptionBox->MaxLength = 400;
         descriptionBox->Dock = DockStyle::Fill;
-        AddRow(layout, 1, L"Описание", descriptionBox);
+        descriptionBox->TextChanged += gcnew EventHandler(this, &HabitEditForm::OnDescriptionChanged);
+        descriptionCounter = gcnew Label();
+        descriptionCounter->Dock = DockStyle::Fill;
+        descriptionCounter->TextAlign = ContentAlignment::MiddleRight;
+        descriptionCounter->ForeColor = Color::FromArgb(112, 115, 140);
+        descriptionCounter->Text = L"0 / 400";
+        auto descriptionPanel = gcnew TableLayoutPanel();
+        descriptionPanel->Dock = DockStyle::Fill;
+        descriptionPanel->ColumnCount = 1;
+        descriptionPanel->RowCount = 2;
+        descriptionPanel->RowStyles->Add(gcnew RowStyle(SizeType::Percent, 100));
+        descriptionPanel->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 20));
+        descriptionPanel->Controls->Add(descriptionBox, 0, 0);
+        descriptionPanel->Controls->Add(descriptionCounter, 0, 1);
+        AddRow(layout, 1, L"Описание", descriptionPanel);
 
         frequencyBox = gcnew ComboBox();
         frequencyBox->DropDownStyle = ComboBoxStyle::DropDownList;
@@ -68,14 +94,14 @@ public:
         weekdayBox->CheckOnClick = true;
         weekdayBox->Items->AddRange(gcnew array<Object^>{L"Пн", L"Вт", L"Ср", L"Чт", L"Пт", L"Сб", L"Вс"});
         weekdayBox->Dock = DockStyle::Fill;
-        AddRow(layout, 3, L"Дни недели", weekdayBox);
+        weekdayLabel = AddRow(layout, 3, L"Дни недели", weekdayBox);
 
         intervalBox = gcnew NumericUpDown();
         intervalBox->Minimum = 1;
         intervalBox->Maximum = Decimal(Int32::MaxValue);
         intervalBox->Value = 2;
         intervalBox->Dock = DockStyle::Fill;
-        AddRow(layout, 4, L"Интервал, дней", intervalBox);
+        intervalLabel = AddRow(layout, 4, L"Интервал, дней", intervalBox);
 
         startPicker = gcnew DateTimePicker();
         startPicker->Format = DateTimePickerFormat::Short;
@@ -189,19 +215,36 @@ public:
     }
 
 private:
-    static void AddRow(TableLayoutPanel^ layout, int row, String^ title, Control^ control) {
+    static Label^ AddRow(TableLayoutPanel^ layout, int row, String^ title, Control^ control) {
         auto label = gcnew Label();
         label->Text = title;
         label->Dock = DockStyle::Fill;
         label->TextAlign = ContentAlignment::MiddleLeft;
         layout->Controls->Add(label, 0, row);
         layout->Controls->Add(control, 1, row);
+        return label;
     }
 
+    // Показываем только те поля, которые нужны выбранному режиму частоты.
     void OnFrequencyChanged(Object^, EventArgs^) {
-        weekdayBox->Enabled = frequencyBox->SelectedIndex == 1;
-        intervalBox->Enabled = frequencyBox->SelectedIndex == 2;
+        const bool weekly = frequencyBox->SelectedIndex == 1;
+        const bool interval = frequencyBox->SelectedIndex == 2;
+        if (weekdayLabel != nullptr) weekdayLabel->Visible = weekly;
+        weekdayBox->Visible = weekly;
+        if (intervalLabel != nullptr) intervalLabel->Visible = interval;
+        intervalBox->Visible = interval;
+        weekdayBox->Enabled = weekly;
+        intervalBox->Enabled = interval;
+        if (layout != nullptr) {
+            layout->RowStyles[3]->Height = weekly ? 136.0f : 0.0f;
+            layout->RowStyles[4]->Height = interval ? 48.0f : 0.0f;
+        }
     }
+    void OnDescriptionChanged(Object^, EventArgs^) {
+        if (descriptionCounter != nullptr)
+            descriptionCounter->Text = String::Format(L"{0} / {1}", descriptionBox->TextLength, descriptionBox->MaxLength);
+    }
+
     void OnReminderChanged(Object^, EventArgs^) {
         reminderTime->Enabled = reminderEnabled->Checked;
         snoozeBox->Enabled = reminderEnabled->Checked;
@@ -225,4 +268,7 @@ private:
 };
 
 } // namespace HabitTrackerApp
+
+
+
 

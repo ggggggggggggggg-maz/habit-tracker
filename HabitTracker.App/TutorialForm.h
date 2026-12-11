@@ -19,6 +19,13 @@ private:
     array<String^>^ texts;
 
 public:
+    // Номер шага, на который перешёл пользователь: главное окно переключает вкладку.
+    Action<int>^ StepChanged;
+
+    property int CurrentStep {
+        int get() { return current; }
+    }
+
     TutorialForm() {
         Text = L"Обучение";
         StartPosition = FormStartPosition::Manual;
@@ -142,6 +149,8 @@ private:
         counter->Text = String::Format(L"Шаг {0} из {1}", index + 1, titles->Length);
         backButton->Enabled = index > 0;
         nextButton->Text = index == titles->Length - 1 ? L"Готово" : L"Далее";
+        Action<int>^ handler = StepChanged;
+        if (handler != nullptr) handler(index);
     }
 
     void OnNext(Object^, EventArgs^) {
@@ -233,5 +242,7 @@ public:
 };
 
 } // namespace HabitTrackerApp
+
+
 
 

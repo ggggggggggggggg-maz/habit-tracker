@@ -1,4 +1,6 @@
-#pragma once
+﻿#pragma once
+
+#include "Theme.h"
 
 #include "../HabitTracker.Data/HabitRepository.h"
 #include "../HabitTracker.Domain/Date.h"
@@ -135,3 +137,4 @@ public:
 };
 
 } // namespace HabitTrackerApp
+
