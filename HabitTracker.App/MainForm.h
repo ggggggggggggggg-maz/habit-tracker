@@ -32,6 +32,7 @@ private:
     ListView^ historyList;
     HistoryChart^ historyChart;
     Panel^ historyHost;
+    TableLayoutPanel^ statsBody;
     ComboBox^ statsPeriodBox;
     bool refreshingStats = false;
     Label^ todayCount;
@@ -145,7 +146,7 @@ public:
     // Колонки списков подстраиваются под ширину окна, чтобы не появлялась горизонтальная прокрутка.
     void AdjustColumns(ListView^ list, array<int>^ weights) {
         if (list == nullptr || list->Columns->Count == 0 || weights == nullptr) return;
-        const int available = list->ClientSize.Width - 2;
+        const int available = list->ClientSize.Width - 20;
         if (available < 200) return;
         int total = 0;
         for each (int weight in weights) total += weight;
@@ -165,6 +166,30 @@ public:
         AdjustColumns(allList, gcnew array<int>{250, 220, 130, 120});
         AdjustColumns(statsList, gcnew array<int>{145, 105, 105, 185, 185});
         AdjustColumns(historyList, gcnew array<int>{120, 100, 300});
+    }
+
+    // Список привычек и таблица истории делят высоту пропорционально, но не меньше 90 пикселей каждый.
+    // График на маленьких окнах сжимается, чтобы обе таблицы оставались целиком в кадре.
+    void AdjustStatsRows() {
+        if (statsBody == nullptr) return;
+        const int bodyHeight = statsBody->ClientSize.Height;
+        if (bodyHeight < 200) return;
+        const int chartHeight = bodyHeight >= 520 ? 102 : Math::Max(64, bodyHeight / 6);
+        int available = bodyHeight - 26 - chartHeight - 16;
+        if (available < 180) available = 180;
+        const int statsHeight = Math::Max(90, static_cast<int>(available * 0.40));
+        const int historyHeight = Math::Max(90, available - statsHeight);
+        statsBody->RowStyles[2] = gcnew RowStyle(SizeType::Absolute, chartHeight);
+        statsBody->RowStyles[0] = gcnew RowStyle(SizeType::Absolute, statsHeight);
+        statsBody->RowStyles[3] = gcnew RowStyle(SizeType::Absolute, historyHeight);
+        if (historyChart != nullptr) {
+            const int chartControlHeight = Math::Max(48, chartHeight - 10);
+            if (historyChart->Height != chartControlHeight) historyChart->Height = chartControlHeight;
+        }
+    }
+
+    void OnStatsBodyResized(Object^, EventArgs^) {
+        AdjustStatsRows();
     }
 
     void OnListResized(Object^ sender, EventArgs^) {
@@ -481,10 +506,13 @@ private:
         body->Dock = DockStyle::Fill;
         body->ColumnCount = 1;
         body->RowCount = 4;
-        body->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 84));
+        statsBody = body;
+        body->ClientSizeChanged += gcnew EventHandler(this, &MainForm::OnStatsBodyResized);
+        // Список привычек и таблица истории делят высоту страницы, а не висят на фиксированных пикселях.
+        body->RowStyles->Add(gcnew RowStyle(SizeType::Percent, 38));
         body->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 26));
         body->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 102));
-        body->RowStyles->Add(gcnew RowStyle(SizeType::Percent, 100));
+        body->RowStyles->Add(gcnew RowStyle(SizeType::Percent, 62));
         statsList = MakeList();
         statsList->Columns->Add(L"Привычка", 145);
         statsList->Columns->Add(L"Текущая серия", 105);
@@ -515,6 +543,7 @@ private:
         historyList->Columns->Add(L"Дата", 120);
         historyList->Columns->Add(L"День", 100);
         historyList->Columns->Add(L"Состояние", 300);
+        historyList->MinimumSize = Drawing::Size(0, 120);
         body->Controls->Add(historyList, 0, 3);
         layout->Controls->Add(body, 0, 2);
         tabs->TabPages->Add(page);
@@ -1053,6 +1082,7 @@ private:
     void OnFirstShown(Object^, EventArgs^) {
         OnHeaderResize(nullptr, EventArgs::Empty);
         AdjustAllColumns();
+        AdjustStatsRows();
         try {
             if (services_->getSetting(L"onboarding_done", L"0") == L"1") return;
         } catch (const std::exception&) {
@@ -1174,6 +1204,10 @@ private:
 };
 
 } // namespace HabitTrackerApp
+
+
+
+
 
 
 
