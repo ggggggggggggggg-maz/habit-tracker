@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "HabitEditForm.h"
 #include "HabitDetailsForm.h"
@@ -37,6 +37,9 @@ private:
     Label^ todayCount;
     Drawing::Font^ boldRowFont;
     TutorialForm^ tutorialWindow;
+    Label^ helpButton;
+    ToolTip^ helpTip;
+    CheckBox^ trayBox;
     Label^ dayTitle;
     DateTimePicker^ dayPicker;
     ComboBox^ timezoneBox;
@@ -89,6 +92,28 @@ public:
         subtitle->AutoSize = true;
         subtitle->Location = Point(26, 53);
         heading->Controls->Add(subtitle);
+
+        // Тихая кнопка «?» в правом углу шапки — вызывает обучение.
+        helpButton = gcnew Label();
+        helpButton->Text = L"?";
+        helpButton->Size = Drawing::Size(34, 34);
+        helpButton->AutoSize = false;
+        helpButton->BackColor = Color::FromArgb(58, 49, 120);
+        helpButton->ForeColor = Color::FromArgb(152, 145, 205);
+        helpButton->Font = gcnew Drawing::Font(L"Segoe UI", 14, FontStyle::Bold);
+        helpButton->Cursor = Cursors::Hand;
+        helpButton->TextAlign = ContentAlignment::MiddleCenter;
+        helpButton->Click += gcnew EventHandler(this, &MainForm::OnShowTutorial);
+        helpButton->MouseEnter += gcnew EventHandler(this, &MainForm::OnHelpEnter);
+        helpButton->MouseLeave += gcnew EventHandler(this, &MainForm::OnHelpLeave);
+        auto circle = gcnew System::Drawing::Drawing2D::GraphicsPath();
+        circle->AddEllipse(0, 0, helpButton->Size.Width, helpButton->Size.Height);
+        helpButton->Region = gcnew System::Drawing::Region(circle);
+        heading->Controls->Add(helpButton);
+        heading->Resize += gcnew EventHandler(this, &MainForm::OnHeaderResize);
+        helpTip = gcnew ToolTip();
+        helpTip->SetToolTip(helpButton, L"Обучение");
+
         outer->Controls->Add(heading, 0, 0);
 
         auto tabs = gcnew TabControl();
@@ -115,6 +140,15 @@ public:
     void RefreshVisibleData() {
         SyncDayPicker();
         RefreshData();
+    }
+
+    // Крестик закрывает приложение полностью, если пользователь не включил «Закрывать окно в трей».
+    bool CloseToTrayEnabled() {
+        try {
+            return services_->getSetting(L"close_to_tray", L"0") == L"1";
+        } catch (const std::exception&) {
+            return false;
+        }
     }
 
     ~MainForm() {
@@ -499,8 +533,17 @@ private:
         autostartBox = gcnew CheckBox();
         autostartBox->Text = L"Запускать при входе в Windows";
         autostartBox->Checked = settings.startAtLogin;
-        autostartBox->Dock = DockStyle::Fill;
-        fields->Controls->Add(autostartBox, 1, 2);
+        autostartBox->AutoSize = true;
+        trayBox = gcnew CheckBox();
+        trayBox->Text = L"Закрывать окно в трей";
+        trayBox->Checked = services_->getSetting(L"close_to_tray", L"0") == L"1";
+        trayBox->AutoSize = true;
+        trayBox->Margin = System::Windows::Forms::Padding(28, 0, 0, 0);
+        auto behaviorRow = gcnew FlowLayoutPanel();
+        behaviorRow->Dock = DockStyle::Fill;
+        behaviorRow->Controls->Add(autostartBox);
+        behaviorRow->Controls->Add(trayBox);
+        fields->Controls->Add(behaviorRow, 1, 2);
         auto save = gcnew Button();
         save->Text = L"Сохранить настройки";
         save->Width = 190;
@@ -673,6 +716,7 @@ private:
             delete run;
             settings.startAtLogin = autostartBox->Checked;
             services_->saveSettings(settings);
+            services_->setSetting(L"close_to_tray", trayBox->Checked ? L"1" : L"0");
             SyncDayPicker();
             RefreshData();
         } catch (const std::exception&) {
@@ -931,6 +975,26 @@ private:
         tutorialWindow = nullptr;
     }
 
+    void OnHelpEnter(Object^, EventArgs^) {
+        if (helpButton == nullptr) return;
+        helpButton->BackColor = Color::FromArgb(74, 64, 145);
+        helpButton->ForeColor = Color::FromArgb(198, 192, 236);
+    }
+
+    void OnHelpLeave(Object^, EventArgs^) {
+        if (helpButton == nullptr) return;
+        helpButton->BackColor = Color::FromArgb(58, 49, 120);
+        helpButton->ForeColor = Color::FromArgb(152, 145, 205);
+    }
+
+    // Кнопка «?» держится в правом верхнем углу шапки при любом размере окна.
+    void OnHeaderResize(Object^, EventArgs^) {
+        if (helpButton == nullptr || helpButton->Parent == nullptr) return;
+        auto parent = helpButton->Parent;
+        helpButton->Left = parent->ClientSize.Width - helpButton->Width - 20;
+        helpButton->Top = 28;
+    }
+
     void PositionTutorial() {
         if (tutorialWindow == nullptr) return;
         auto area = Screen::FromControl(this)->WorkingArea;
@@ -945,6 +1009,7 @@ private:
 
     // При первом запуске предлагаем короткое обучение; отметку храним в настройках.
     void OnFirstShown(Object^, EventArgs^) {
+        OnHeaderResize(nullptr, EventArgs::Empty);
         try {
             if (services_->getSetting(L"onboarding_done", L"0") == L"1") return;
         } catch (const std::exception&) {
@@ -1066,5 +1131,7 @@ private:
 };
 
 } // namespace HabitTrackerApp
+
+
 
 

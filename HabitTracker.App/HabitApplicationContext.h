@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "MainForm.h"
 #include "ReminderPopupForm.h"
@@ -34,6 +34,7 @@ public:
         repository_ = new habit::HabitRepository(std::wstring(pathChars));
         window = gcnew HabitTrackerApp::MainForm(repository_);
         window->FormClosing += gcnew FormClosingEventHandler(this, &HabitApplicationContext::OnFormClosing);
+        window->FormClosed += gcnew FormClosedEventHandler(this, &HabitApplicationContext::OnWindowClosed);
 
         tray = gcnew NotifyIcon();
         tray->Icon = SystemIcons::Application;
@@ -65,9 +66,41 @@ public:
 private:
     void OnFormClosing(Object^, FormClosingEventArgs^ eventArgs) {
         if (exiting) return;
+        // По умолчанию крестик завершает приложение целиком: процессов и значка в трее не остаётся.
+        if (!window->CloseToTrayEnabled()) {
+            exiting = true;
+            return;
+        }
         eventArgs->Cancel = true;
         window->Hide();
         tray->ShowBalloonTip(3000, L"Трекер привычек", L"Приложение продолжает работать в трее.", ToolTipIcon::Info);
+    }
+
+    void OnWindowClosed(Object^, FormClosedEventArgs^) {
+        exiting = true;
+        if (reminderTimer != nullptr) {
+            reminderTimer->Stop();
+            delete reminderTimer;
+            reminderTimer = nullptr;
+        }
+        if (popups != nullptr) {
+            for each (ReminderPopupForm ^ popup in gcnew System::Collections::Generic::List<ReminderPopupForm^>(popups->Values)) {
+                popup->AllowClose = true;
+                popup->Close();
+            }
+            popups->Clear();
+        }
+        if (tray != nullptr) {
+            tray->Visible = false;
+            delete tray;
+            tray = nullptr;
+        }
+        window = nullptr;
+        if (repository_ != nullptr) {
+            delete repository_;
+            repository_ = nullptr;
+        }
+        ExitThread();
     }
 
     void OnOpen(Object^, EventArgs^) {
@@ -221,18 +254,11 @@ private:
 
     void OnQuit(Object^, EventArgs^) {
         exiting = true;
-        reminderTimer->Stop();
-        for each (ReminderPopupForm ^ popup in popups->Values) {
-            popup->AllowClose = true;
-            popup->Close();
-        }
-        tray->Visible = false;
-        window->Close();
-        delete repository_;
-        repository_ = nullptr;
-        ExitThread();
+        if (window != nullptr) window->Close();
+        else OnWindowClosed(nullptr, nullptr);
     }
 };
 
 } // namespace HabitTrackerApp
+
 
