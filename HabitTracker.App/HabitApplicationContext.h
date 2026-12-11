@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "MainForm.h"
 #include "ReminderPopupForm.h"
@@ -31,7 +31,16 @@ public:
         System::IO::Directory::CreateDirectory(dataDirectory);
         String^ databasePath = System::IO::Path::Combine(dataDirectory, L"habits.db");
         pin_ptr<const wchar_t> pathChars = PtrToStringChars(databasePath);
-        repository_ = new habit::HabitRepository(std::wstring(pathChars));
+        // Три попытки открыть базу: файл может быть занят при быстром перезапуске.
+        for (int attempt = 0; ; ++attempt) {
+            try {
+                repository_ = new habit::HabitRepository(std::wstring(pathChars));
+                break;
+            } catch (const std::exception&) {
+                if (attempt >= 2) throw;
+                System::Threading::Thread::Sleep(500);
+            }
+        }
         window = gcnew HabitTrackerApp::MainForm(repository_);
         window->FormClosing += gcnew FormClosingEventHandler(this, &HabitApplicationContext::OnFormClosing);
         window->FormClosed += gcnew FormClosedEventHandler(this, &HabitApplicationContext::OnWindowClosed);
