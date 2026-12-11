@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "HabitEditForm.h"
 #include "HabitDetailsForm.h"
@@ -36,6 +36,7 @@ private:
     bool refreshingStats = false;
     Label^ todayCount;
     Drawing::Font^ boldRowFont;
+    TutorialForm^ tutorialWindow;
     Label^ dayTitle;
     DateTimePicker^ dayPicker;
     ComboBox^ timezoneBox;
@@ -911,9 +912,35 @@ private:
         OnTodayDoubleClick(nullptr, EventArgs::Empty);
     }
 
+    // Обучение открывается отдельным немодальным окном рядом с главным:
+    // приложение остаётся доступным, шаги можно пробовать сразу.
     void OnShowTutorial(Object^, EventArgs^) {
-        auto tutorial = gcnew TutorialForm();
-        tutorial->ShowDialog(this);
+        if (tutorialWindow != nullptr && !tutorialWindow->IsDisposed) {
+            tutorialWindow->Activate();
+            return;
+        }
+        tutorialWindow = gcnew TutorialForm();
+        tutorialWindow->Owner = this;
+        tutorialWindow->FormClosed += gcnew FormClosedEventHandler(this, &MainForm::OnTutorialClosed);
+        PositionTutorial();
+        tutorialWindow->Show();
+        tutorialWindow->Activate();
+    }
+
+    void OnTutorialClosed(Object^, FormClosedEventArgs^) {
+        tutorialWindow = nullptr;
+    }
+
+    void PositionTutorial() {
+        if (tutorialWindow == nullptr) return;
+        auto area = Screen::FromControl(this)->WorkingArea;
+        int x = this->Right + 12;
+        if (x + tutorialWindow->Width > area.Right - 8) x = area.Right - tutorialWindow->Width - 8;
+        if (x < area.Left + 8) x = area.Left + 8;
+        int y = this->Top + 40;
+        if (y + tutorialWindow->Height > area.Bottom - 8) y = area.Bottom - tutorialWindow->Height - 8;
+        if (y < area.Top + 8) y = area.Top + 8;
+        tutorialWindow->Location = Point(x, y);
     }
 
     // При первом запуске предлагаем короткое обучение; отметку храним в настройках.
@@ -925,9 +952,9 @@ private:
         }
         auto welcome = gcnew WelcomeForm();
         const auto answer = welcome->ShowDialog(this);
+        delete welcome;
         if (answer == System::Windows::Forms::DialogResult::Yes) {
-            auto tutorial = gcnew TutorialForm();
-            tutorial->ShowDialog(this);
+            OnShowTutorial(nullptr, EventArgs::Empty);
         }
         try {
             services_->setSetting(L"onboarding_done", L"1");
@@ -1039,4 +1066,5 @@ private:
 };
 
 } // namespace HabitTrackerApp
+
 

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 using namespace System;
 using namespace System::Drawing;
@@ -21,12 +21,13 @@ private:
 public:
     TutorialForm() {
         Text = L"Обучение";
-        StartPosition = FormStartPosition::CenterParent;
-        ClientSize = Drawing::Size(640, 430);
-        FormBorderStyle = System::Windows::Forms::FormBorderStyle::FixedDialog;
+        StartPosition = FormStartPosition::Manual;
+        ClientSize = Drawing::Size(520, 430);
+        FormBorderStyle = System::Windows::Forms::FormBorderStyle::FixedToolWindow;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
+        TopMost = false;
         BackColor = Color::FromArgb(243, 244, 250);
         Font = gcnew Drawing::Font(L"Segoe UI", 10);
 
@@ -70,17 +71,25 @@ public:
 
         heading = gcnew Label();
         heading->AutoSize = false;
-        heading->Location = Drawing::Point(26, 96);
-        heading->Size = Drawing::Size(588, 36);
-        heading->Font = gcnew Drawing::Font(L"Segoe UI", 15, FontStyle::Bold);
+        heading->Location = Drawing::Point(22, 88);
+        heading->Size = Drawing::Size(476, 34);
+        heading->Font = gcnew Drawing::Font(L"Segoe UI", 14, FontStyle::Bold);
         heading->ForeColor = Color::FromArgb(45, 37, 100);
 
         bodyText = gcnew Label();
         bodyText->AutoSize = false;
-        bodyText->Location = Drawing::Point(28, 140);
-        bodyText->Size = Drawing::Size(584, 190);
-        bodyText->Font = gcnew Drawing::Font(L"Segoe UI", 10.5f);
+        bodyText->Location = Drawing::Point(24, 126);
+        bodyText->Size = Drawing::Size(472, 186);
+        bodyText->Font = gcnew Drawing::Font(L"Segoe UI", 10);
         bodyText->ForeColor = Color::FromArgb(75, 85, 99);
+
+        auto hint = gcnew Label();
+        hint->AutoSize = false;
+        hint->Location = Drawing::Point(24, 314);
+        hint->Size = Drawing::Size(472, 34);
+        hint->Font = gcnew Drawing::Font(L"Segoe UI", 8.5f, FontStyle::Italic);
+        hint->ForeColor = Color::FromArgb(120, 130, 145);
+        hint->Text = L"Окно не блокирует приложение: выполните шаг в главном окне и вернитесь за следующим.";
 
         auto buttons = gcnew FlowLayoutPanel();
         buttons->Dock = DockStyle::Bottom;
@@ -104,12 +113,20 @@ public:
         backButton->Text = L"Назад";
         backButton->Click += gcnew EventHandler(this, &TutorialForm::OnBack);
 
+        auto closeButton = gcnew Button();
+        closeButton->Width = 110;
+        closeButton->Height = 34;
+        closeButton->Text = L"Закрыть";
+        closeButton->Click += gcnew EventHandler(this, &TutorialForm::OnClose);
+
         buttons->Controls->Add(nextButton);
         buttons->Controls->Add(backButton);
+        buttons->Controls->Add(closeButton);
 
         Controls->Add(band);
         Controls->Add(heading);
         Controls->Add(bodyText);
+        Controls->Add(hint);
         Controls->Add(buttons);
 
         ShowStep(0);
@@ -137,6 +154,10 @@ private:
 
     void OnBack(Object^, EventArgs^) {
         ShowStep(current - 1);
+    }
+
+    void OnClose(Object^, EventArgs^) {
+        Close();
     }
 };
 
