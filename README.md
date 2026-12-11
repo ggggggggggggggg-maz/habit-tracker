@@ -1,4 +1,6 @@
-﻿# Трекер привычек
+﻿![Windows build and tests](https://github.com/ggggggggggggggg-maz/habit-tracker/actions/workflows/build.yml/badge.svg)
+
+# Трекер привычек
 
 Настольное приложение для Windows 11 на C++/CLI и Windows Forms. Календарные правила и SQLite вынесены в нативные библиотеки C++17. Интерфейс русский, данные остаются на компьютере, сеть и учётная запись не нужны.
 
@@ -68,6 +70,7 @@ All current checks passed.
 
 Тест-план содержит 68 кейсов; фактически пройдено 36, остальные отмечены как не выполненные
 или не проверявшиеся — подробности в [TEST_PLAN.md](docs/TEST_PLAN.md) и [TEST_REPORT.md](docs/TEST_REPORT.md).
+
 
 
 
